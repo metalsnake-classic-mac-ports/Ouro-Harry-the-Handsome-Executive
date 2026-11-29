@@ -73,6 +73,9 @@ folder instead (for tests or a fresh start). F8 / F7 jump to the next / previous
 `ouro-harry --screenshot out.bmp [level] [frames]` runs the frames
 without a window and writes the picture; with `HARRY_SAVE=<file>` it, and
 Continue Game, start from that saved game.
+`ouro-harry --level-map out.png [level] [frames]` draws a whole level
+as one 4096 × 4096 PNG (both tile layers, the props, every sprite with
+its face and colours), after the frames (default 1).
 
 The data pack is made from the original game, Harry the Handsome
 Executive 1.0.1 (installed on a classic Mac or in SheepShaver, its files
