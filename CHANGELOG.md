@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A key pressed between two ticks of a sequence was lost, so a story picture sometimes did
   not end on a key press.
 - The panel's texts no longer flash over the main menu while it fades in.
+- Switching to another window while a balloon (or the pause menu) was shown drew the pause
+  picture over it, the balloon's text through it. The game waits there already; it pauses
+  only when nothing is over it.
 
 ## [0.2.1] - 2026-11-23
 

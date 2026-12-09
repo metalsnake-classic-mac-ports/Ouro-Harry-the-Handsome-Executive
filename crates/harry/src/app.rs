@@ -596,7 +596,8 @@ impl<'a> App<'a> {
                     self.keep();
                     return false;
                 }
-                Event::Window { win_event: sdl3::event::WindowEvent::FocusLost, .. } => self.focus_paused = true,
+                // (over a balloon or a menu the game waits already)
+                Event::Window { win_event: sdl3::event::WindowEvent::FocusLost, .. } if self.pausable() => self.focus_paused = true,
                 // a key or a click ends the pause of a lost focus (and does
                 // nothing else)
                 Event::KeyDown { .. } | Event::MouseButtonDown { .. } if self.focus_paused && in_game => self.focus_paused = false,
@@ -923,7 +924,7 @@ impl<'a> App<'a> {
         // game goes on from now
         let in_game = matches!(self.screen, Screen::Game(_));
         let caps = self.settings.pause_key == Scancode::CapsLock && input.caps_lock;
-        let paused = in_game && (caps || self.pause_toggled || self.focus_paused);
+        let paused = self.pausable() && (caps || self.pause_toggled || self.focus_paused);
         if paused && !self.paused {
             self.mixer.events(
                 &[harry_core::sound::SoundEvent::Play {
@@ -1178,6 +1179,14 @@ impl<'a> App<'a> {
         }
     }
 
+    /// Whether the game's pause can show: nothing over the game but the
+    /// map. Over a balloon, the pause menu, the options or the timeline the
+    /// game waits already, and the pause picture would cover them (a
+    /// balloon's text drawn through it).
+    fn pausable(&self) -> bool {
+        matches!(self.screen, Screen::Game(Overlay::None | Overlay::Map(_)))
+    }
+
     /// What shows, for the tests: "scene", "menu" (with "+options") or
     /// "game" with what is over it.
     #[cfg(test)]
@@ -1345,6 +1354,30 @@ mod tests {
         let f = frames(&d);
         d.run(Duration::from_millis(500));
         assert_eq!(frames(&d), f);
+        d.press(Scancode::Escape, Mod::NOMOD);
+        d.run(Duration::from_millis(100));
+        assert_eq!(d.app.describe(), "game");
+
+        // over a balloon losing the focus does not pause (the balloon
+        // waits for a key already); the pause key's pause waits until it
+        // is closed
+        let shown = balloon::Shown { x: 100, y: 100, height: 40, lines: vec!["A balloon".into()] };
+        d.app.screen = Screen::Game(Overlay::Balloon(shown, d.now));
+        d.step(vec![Event::Window { timestamp: 0, window_id: 0, win_event: sdl3::event::WindowEvent::FocusLost }]);
+        d.input.caps_lock = true;
+        d.run(Duration::from_millis(100));
+        assert_eq!(d.app.describe(), "game+balloon");
+        d.press(Scancode::Return, Mod::NOMOD);
+        d.run(Duration::from_millis(100));
+        assert_eq!(d.app.describe(), "game+paused", "caps lock still locked");
+        d.input.caps_lock = false;
+        d.run(Duration::from_millis(100));
+        assert_eq!(d.app.describe(), "game");
+        // nor over the pause menu
+        d.press(Scancode::Escape, Mod::NOMOD);
+        d.step(vec![Event::Window { timestamp: 0, window_id: 0, win_event: sdl3::event::WindowEvent::FocusLost }]);
+        d.run(Duration::from_millis(100));
+        assert_eq!(d.app.describe(), "game+pause");
         d.press(Scancode::Escape, Mod::NOMOD);
         d.run(Duration::from_millis(100));
         assert_eq!(d.app.describe(), "game");

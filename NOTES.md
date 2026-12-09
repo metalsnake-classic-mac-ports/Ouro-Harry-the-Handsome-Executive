@@ -2638,7 +2638,11 @@ Where the port deliberately differs from the original (the game logic in
   while it is locked as in the original; another key pauses and goes on
   by turns), and the game also pauses when its window loses focus (any
   key or click goes on; the pause picture's "Press CAPS LOCK" line then
-  says what to press). No menu bar or cursor is shown.
+  says what to press). No menu bar or cursor is shown. The pause shows
+  only when nothing but the map is over the game: over a balloon, the
+  pause menu, the options or the timeline the game waits already, and
+  the picture would cover them (a lost focus there does not pause; a
+  locked caps lock pauses once they close).
 - **One thing over the game at a time.** The options, the timeline, the
   map and a balloon each replace whatever was over the game
   (`app::Overlay`). The frontend's states are `app::Screen`
