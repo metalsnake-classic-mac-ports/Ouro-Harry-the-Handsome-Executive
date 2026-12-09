@@ -1,7 +1,8 @@
 //! The sequences between the game's frames, as the original runs them in
 //! ticks of 1/60 s while the game loop waits: gamma fades, the end of a
 //! level (`EndLevelEffect`), scrolled story pictures (`ScrollPlot`), a
-//! level's title card (`IntroLevel`) and the end of the world (`Win`).
+//! level's title card (`IntroLevel`), the end of the world (`Win`) and the
+//! start-up screens (`main`: the Ambrosia logo, the loading screen).
 //! They draw on a copy of the screen that stays between steps, as the
 //! original draws on the window.
 
@@ -45,6 +46,15 @@ pub enum Step {
     /// `ticks`, and the sequence waits for it; nothing when it is already
     /// out (in).
     FadeMusic { out: bool, ticks: u16 },
+    /// A `Harry Titles` picture centred on the black screen (the SAT
+    /// backdrop, `FUN_1005dacc` mode 2: the Ambrosia logo).
+    Centred(i16),
+    /// A `Harry Titles` picture on the whole screen at its own frame
+    /// (`DrawPICTToBackScreen`: the loading screen).
+    Titles(i16),
+    /// The loading screen's progress bar (`Update3DProgBar`) filling over
+    /// this many ticks.
+    Loading(u32),
 }
 
 /// What a sequence asks of the music player.
@@ -60,6 +70,7 @@ enum Running {
     EndLevel(Box<[[i16; 14]; 14]>),
     Scroll { pict: i16, top: i32, n: i32, cooldown: i16, wait: u32, asked: bool },
     Wait(u32),
+    Loading { tick: u32, ticks: u32 },
 }
 
 pub struct Scenes {
@@ -79,6 +90,9 @@ pub struct Scenes {
     pub music_faded: bool,
     /// Music commands for the caller to pass on.
     pub music: Vec<MusicCommand>,
+    /// A key or click ends the first screen's steps (the start-up screens):
+    /// see `skip`.
+    pub skippable: bool,
 }
 
 impl Scenes {
@@ -93,7 +107,25 @@ impl Scenes {
             then: VecDeque::new(),
             music_faded: false,
             music: Vec::new(),
+            skippable: false,
         }
+    }
+
+    /// A key or click during the start-up screens: their steps end at once
+    /// (the music they start still starts), the screen black, and what
+    /// follows (the menu) comes.
+    pub fn skip(&mut self) {
+        if !self.skippable {
+            return;
+        }
+        self.skippable = false;
+        for step in self.steps.drain(..) {
+            if let Step::Music(id) = step {
+                self.music.push(MusicCommand::Play(id));
+            }
+        }
+        self.running = None;
+        self.dark = 256;
     }
 
     pub fn done(&self) -> bool {
@@ -113,6 +145,7 @@ impl Scenes {
                     self.image = image;
                     self.texts = texts;
                     self.steps = steps.into();
+                    self.skippable = false;
                 }
                 let Some(step) = self.steps.pop_front() else { return };
                 if !self.begin(step, data) {
@@ -170,6 +203,12 @@ impl Scenes {
             Some(Running::Wait(t)) => {
                 *t = t.saturating_sub(1);
                 *t == 0
+            }
+            Some(Running::Loading { tick, ticks }) => {
+                *tick += 1;
+                let progress = (i64::from(*tick) * 0x10000 / i64::from(*ticks)) as i32;
+                progress_bar(&mut self.image, progress);
+                *tick >= *ticks
             }
             None => false,
         };
@@ -244,6 +283,29 @@ impl Scenes {
                 }
                 Some(Running::Wait(t))
             }
+            Step::Centred(pict) => {
+                let (w, h) = (self.image.width as i32, self.image.height as i32);
+                self.image.fill(0, 0, w, h, BLACK);
+                if let Some(p) = data.pictures.get(&pict) {
+                    // centred, odd halves rounded down
+                    self.image.draw_icon(p, (w - p.width as i32) >> 1, (h - p.height as i32) >> 1);
+                }
+                self.texts = false;
+                return false;
+            }
+            Step::Titles(pict) => {
+                if let Some(p) = data.pictures.get(&pict) {
+                    self.image.draw_icon(p, 0, 0);
+                }
+                self.texts = false;
+                return false;
+            }
+            Step::Loading(ticks) => {
+                if ticks == 0 {
+                    return false;
+                }
+                Some(Running::Loading { tick: 0, ticks })
+            }
             Step::Music(id) => {
                 self.music.push(MusicCommand::Play(id));
                 return false;
@@ -260,6 +322,83 @@ impl Scenes {
         true
     }
 }
+
+/// The loading screen's progress bar (`Init3DProgBar(205, 423, 228)`).
+const BAR: (i32, i32, i32) = (205, 423, 228);
+
+/// `SetColorPerc`'s colours (percent of full red, green, blue) on the
+/// screen: the nearest of clut 8, as QuickDraw draws an RGB colour in 8 bits.
+fn screen_colour(r: u32, g: u32, b: u32) -> u8 {
+    use std::sync::OnceLock;
+    static ITABLE: OnceLock<Vec<u8>> = OnceLock::new();
+    let itable = ITABLE.get_or_init(|| harry_core::tint::inverse_table(&harry_data::clut8()));
+    let level = |p: u32| (p * 0xFFFF / 100) as u16;
+    harry_core::tint::color2index(itable, [level(r), level(g), level(b)])
+}
+
+/// `Update3DProgBar(progress)` (0 … 0x10000) drawn whole: the filled part
+/// (`filled` = progress × width >> 16 pixels) as a blue tube - shaded
+/// rows, a lit left edge, a dark right end - then a black line and two grey
+/// ones of shadow; below 9 pixels only a flat blue block. The original
+/// draws each step over the last; as the bar only grows, drawing the
+/// latest state alone gives the same picture (checked against SheepShaver:
+/// the same pixels, row for row).
+pub fn progress_bar(c: &mut Canvas, progress: i32) {
+    let (left, top, width) = BAR;
+    let filled = (progress.min(0x10000) * width) >> 16;
+    // the shades, dark to light: 0 black … 6 white
+    let shade = [(0, 0, 0), (0, 0, 55), (19, 19, 61), (39, 39, 81), (61, 61, 100), (81, 81, 100), (100, 100, 100)].map(|(r, g, b)| screen_colour(r, g, b));
+    let vline = |c: &mut Canvas, x: i32, from: i32, to: i32, colour: u8| (from..=to).for_each(|y| c.set(x, top + y, colour));
+    if filled < 9 {
+        c.fill(left, top, filled + 1, 9, screen_colour(40, 40, 80));
+    } else {
+        // the left edge (drawn a pixel too long into the back buffer, but
+        // only the bar's 9 rows reach the screen)
+        vline(c, left, 0, 8, shade[3]);
+        for (row, s) in [4, 5, 6, 6, 6, 5, 4, 3, 2].into_iter().enumerate() {
+            c.set(left + 1, top + row as i32, shade[s]);
+        }
+        for (row, s) in [3, 4, 5, 6, 5, 4, 3, 2, 1].into_iter().enumerate() {
+            c.fill(left + 2, top + row as i32, filled - 4, 1, shade[s]);
+        }
+        // the right end
+        c.set(left + filled - 2, top, shade[3]);
+        vline(c, left + filled - 2, 1, 7, shade[2]);
+        c.set(left + filled - 2, top + 8, shade[1]);
+        vline(c, left + filled - 1, 0, 8, shade[1]);
+    }
+    vline(c, left + filled, 0, 8, shade[0]);
+    if width - filled > 2 {
+        vline(c, left + filled + 1, 0, 8, screen_colour(32, 32, 32));
+    }
+    if width - filled > 3 {
+        vline(c, left + filled + 2, 0, 8, screen_colour(55, 55, 55));
+    }
+}
+
+/// The start-up screens (`main`): the Ambrosia logo fades in on black, the
+/// menu's music starts (`SetMusic(600)`, which the main menu then leaves
+/// playing), the loading screen fades in and its bar fills, then all fades
+/// out for the menu. The original shows each as long as its loading takes;
+/// the port waits a fixed time (`LOGO_TICKS`, `LOADING_TICKS`).
+pub fn start_up() -> Vec<Step> {
+    vec![
+        Step::Centred(131),
+        Step::FadeIn(8),
+        Step::Music(600),
+        Step::Wait(LOGO_TICKS),
+        Step::FadeOut(8),
+        Step::Titles(128),
+        Step::FadeIn(8),
+        Step::Loading(LOADING_TICKS),
+        Step::Wait(30),
+        Step::FadeOut(8),
+    ]
+}
+
+/// How long the logo stands (2 s) and the bar takes to fill (1.5 s).
+pub const LOGO_TICKS: u32 = 120;
+pub const LOADING_TICKS: u32 = 90;
 
 /// One step of `ScrollPlot`: rows `top` … `top` + 448 of the picture (400
 /// wide) to (40, 16) – (440, 464); rows outside the picture are not drawn,

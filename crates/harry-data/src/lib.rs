@@ -152,6 +152,12 @@ pub struct Sound {
 pub const PICTURES: [i16; 20] =
     [129, 130, 132, 150, 170, 4803, 4804, 4901, 4902, 4903, 4904, 4905, 4906, 4911, 4912, 4913, 4914, 4915, 4916, 4921];
 
+/// The start-up pictures (`Harry Titles`): 131 the Ambrosia logo (259 ×
+/// 342, centred on black), 128 the loading screen (640 × 480, its
+/// progress bar at (205, 423), 228 wide). Packs made before 0.2.2 lack
+/// them; the game then starts without the start-up screens.
+pub const START_PICTURES: [i16; 2] = [131, 128];
+
 /// The colour icons the pack holds: the meters' ends, Harry on the map.
 pub const ICONS: [i16; 4] = [200, 10135, 10136, 10137];
 

@@ -5,7 +5,6 @@ git history.
 
 ## Game
 - [ ] `IntroLevel`'s text card for levels without a title picture (needed for fan worlds)
-- [ ] Logo and Splash screen: The very first start should show the Ambrosia Logo and Harry Splash screens, in the options it can be activated for future starts too
 
 
 ## The rules for all ports (`../CLAUDE.md`, "How every port plays", 2026-11-12)

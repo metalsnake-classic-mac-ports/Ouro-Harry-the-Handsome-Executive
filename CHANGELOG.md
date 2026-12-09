@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (staple gun, B.A.D.A.S.S., shrapnel gun, power of the swivel), each gun with the ammo of
   its first pick-up, as the player would have carried them; read from the levels, so fan
   worlds work too.
+- The start-up screens of the original: the Ambrosia logo, then the loading screen with its
+  progress bar, before the main menu. They show at the first start; the option "Logo at
+  Start" shows them every time, and a key or a click skips them. The data pack holds their
+  pictures now (older packs start without them).
 
 ### Changed
 

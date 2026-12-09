@@ -39,6 +39,11 @@ pub struct Settings {
     pub bindings: Bindings,
     /// prefs +0x1e: the key that shows the map (Tab).
     pub map_key: i16,
+    /// The start-up screens (the Ambrosia logo, the loading screen) at
+    /// every start; the first start shows them anyway.
+    pub start_up: bool,
+    /// The start-up screens were shown once (the first start is over).
+    pub start_up_seen: bool,
 }
 
 impl Default for Settings {
@@ -54,6 +59,8 @@ impl Default for Settings {
             pause_key: Scancode::CapsLock,
             bindings: Bindings { left: 0x7B, right: 0x7C, scoot: 0x7D, inch: 0x7E, kick: 0x31, select_item: 0x3B, use_item: 0x3A },
             map_key: 0x30,
+            start_up: false,
+            start_up_seen: false,
         }
     }
 }
@@ -139,6 +146,8 @@ impl Settings {
                     }
                 }
                 "fullscreen" => s.fullscreen = n == 1,
+                "start_up" => s.start_up = n == 1,
+                "start_up_seen" => s.start_up_seen = n == 1,
                 "fullscreen_key" => {
                     if let Some(sc) = Scancode::from_name(v.trim()) {
                         s.fullscreen_key = sc;
@@ -173,6 +182,7 @@ impl Settings {
             self.scaling.code(),
             u8::from(self.fullscreen)
         );
+        out.push_str(&format!("start_up {}\nstart_up_seen {}\n", u8::from(self.start_up), u8::from(self.start_up_seen)));
         out.push_str(&format!("fullscreen_key {}\n", self.fullscreen_key.name()));
         out.push_str(&format!("pause_key {}\n", self.pause_key.name()));
         let mut b = self.clone();
@@ -192,11 +202,13 @@ enum Opt {
     MusicVolume,
     Scaling,
     Fullscreen,
+    StartUp,
     Keys,
     Defaults,
 }
 
-const OPTIONS: [Opt; 8] = [Opt::Camera, Opt::Autosave, Opt::Volume, Opt::MusicVolume, Opt::Scaling, Opt::Fullscreen, Opt::Keys, Opt::Defaults];
+const OPTIONS: [Opt; 9] =
+    [Opt::Camera, Opt::Autosave, Opt::Volume, Opt::MusicVolume, Opt::Scaling, Opt::Fullscreen, Opt::StartUp, Opt::Keys, Opt::Defaults];
 
 /// The keys page's rows: the game's actions, then the port's keys.
 const FULLSCREEN_ROW: usize = ACTIONS.len();
@@ -266,6 +278,7 @@ impl Screen {
                     "The picture by whole multiples, as large as the window allows, or not scaled",
                 ),
                 Opt::Fullscreen => Row::setting("Full Screen", on_off(s.fullscreen), "The whole screen or a window"),
+                Opt::StartUp => Row::setting("Logo at Start", on_off(s.start_up), "The Ambrosia logo and the loading screen at every start"),
                 Opt::Keys => Row::action("Keys...", "The game's keys, full screen and pause"),
                 Opt::Defaults => Row::action("Defaults", "Camera, saving, volumes and display as at first (the keys stay)"),
             })
@@ -338,6 +351,7 @@ impl Screen {
             Opt::MusicVolume => s.music_volume = (i32::from(s.music_volume) + by).rem_euclid(10) as u8,
             Opt::Scaling => s.scaling = s.scaling.step(by),
             Opt::Fullscreen => s.fullscreen = !s.fullscreen,
+            Opt::StartUp => s.start_up = !s.start_up,
             Opt::Keys => {
                 self.page = Page::Keys;
                 self.keys = Default::default();
@@ -345,7 +359,14 @@ impl Screen {
             }
             Opt::Defaults => {
                 let d = Settings::default();
-                *s = Settings { bindings: s.bindings, map_key: s.map_key, fullscreen_key: s.fullscreen_key, pause_key: s.pause_key, ..d };
+                *s = Settings {
+                    bindings: s.bindings,
+                    map_key: s.map_key,
+                    fullscreen_key: s.fullscreen_key,
+                    pause_key: s.pause_key,
+                    start_up_seen: s.start_up_seen,
+                    ..d
+                };
             }
         }
         Some(Event::Changed)

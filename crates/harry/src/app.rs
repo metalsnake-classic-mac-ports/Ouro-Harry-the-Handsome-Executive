@@ -261,9 +261,24 @@ impl<'a> App<'a> {
             Screen::Scene { scenes, after: After::Game(Overlay::None) }
         } else {
             let m = app.new_menu();
-            let mut scenes = scenes::Scenes::new(app.start_screen(), true, Vec::new());
-            // main: SetMusic(600), the menu
-            scenes.then.push_back((app.menu_screen(&m), vec![scenes::Step::Music(600), scenes::Step::FadeIn(8)], false));
+            // the start-up screens at the first start, or every time if
+            // chosen (and if the pack has their pictures); a key or click
+            // goes on to the menu
+            let start_up = (app.settings.start_up || !app.settings.start_up_seen)
+                && harry_data::START_PICTURES.iter().all(|id| data.pictures.contains_key(id));
+            let mut scenes = scenes::Scenes::new(app.start_screen(), true, if start_up { scenes::start_up() } else { Vec::new() });
+            scenes.skippable = start_up;
+            // main: SetMusic(600) (playing since the start-up screens), the menu
+            let menu_steps = if start_up { vec![scenes::Step::FadeIn(8)] } else { vec![scenes::Step::Music(600), scenes::Step::FadeIn(8)] };
+            scenes.then.push_back((app.menu_screen(&m), menu_steps, false));
+            if start_up && !app.settings.start_up_seen {
+                app.settings.start_up_seen = true;
+                if let Some(p) = &app.settings_path
+                    && let Err(e) = app.settings.save(p)
+                {
+                    eprintln!("{}: {e}", p.display());
+                }
+            }
             Screen::Scene { scenes, after: After::Menu(Box::new(m), None) }
         };
         app
@@ -817,6 +832,9 @@ impl<'a> App<'a> {
         }
         if let Screen::Scene { scenes: sc, after } = &mut self.screen {
             sc.music_faded = self.music_faded;
+            if pressed {
+                sc.skip();
+            }
             self.press_pending |= pressed;
             while self.tick <= now && !sc.done() {
                 sc.tick(data, std::mem::take(&mut self.press_pending));
@@ -1298,9 +1316,25 @@ mod tests {
         let mut d = Driver { app, now: t0, input: Input::default(), steps: 0 };
         let cmd = options_mod();
 
-        // the main menu fades in
+        // the first start: the logo, the loading screen with its bar, the
+        // menu; a key goes on to the menu at once (fading in)
         assert_eq!(d.app.describe(), "scene");
-        d.run(Duration::from_secs(3));
+        d.run(Duration::from_millis(1500));
+        dump(&d, "start_up_logo");
+        d.run(Duration::from_millis(2000));
+        dump(&d, "start_up_loading");
+        assert_eq!(d.app.describe(), "scene");
+        d.press(Scancode::Space, Mod::NOMOD);
+        d.run(Duration::from_millis(500));
+        assert_eq!(d.app.describe(), "menu");
+
+        // the next start: the menu at once, fading in
+        let game = start_game(&data, &assets, 0, PlayerGlobals::new_game(), 1);
+        let settings = options::Settings { start_up_seen: true, ..Default::default() };
+        let app = App::new(&data, &assets, &fonts, settings, None, None, audio::Mixer::silent(&data), game, 0, false, d.now);
+        let mut d = Driver { app, now: d.now, input: Input::default(), steps: 0 };
+        assert_eq!(d.app.describe(), "scene");
+        d.run(Duration::from_millis(500));
         assert_eq!(d.app.describe(), "menu");
         // Preferences: the options over the menu, closed with Escape
         d.press(Scancode::P, Mod::NOMOD);
@@ -1483,7 +1517,7 @@ mod tests {
         let fonts = text::Fonts::load();
         let t0 = Instant::now();
         let game = start_game(&data, &assets, 0, PlayerGlobals::new_game(), 1);
-        let app = App::new(&data, &assets, &fonts, options::Settings::default(), None, None, audio::Mixer::silent(&data), game, 0, false, t0);
+        let app = App::new(&data, &assets, &fonts, options::Settings { start_up_seen: true, ..Default::default() }, None, None, audio::Mixer::silent(&data), game, 0, false, t0);
         let mut d = Driver { app, now: t0, input: Input::default(), steps: 0 };
         d.run(Duration::from_secs(3));
         // the level selection: level 3
@@ -1537,7 +1571,7 @@ mod tests {
         std::fs::create_dir_all(&prefs).unwrap();
         let game = start_game(&data, &assets, 0, PlayerGlobals::new_game(), 1);
         let app =
-            App::new(&data, &assets, &fonts, options::Settings::default(), None, Some(prefs.join("save")), audio::Mixer::silent(&data), game, 0, false, t0);
+            App::new(&data, &assets, &fonts, options::Settings { start_up_seen: true, ..Default::default() }, None, Some(prefs.join("save")), audio::Mixer::silent(&data), game, 0, false, t0);
         let mut d = Driver { app, now: t0, input: Input::default(), steps: 0 };
         d.run(Duration::from_secs(3));
         // the selection opens on level 1, the beginning's story above it

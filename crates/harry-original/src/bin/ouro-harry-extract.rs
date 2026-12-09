@@ -81,6 +81,14 @@ fn run(dir: &Path, out: &Path, qtmi: &Path) -> Result<(), String> {
     }
     // the icons through the screen's inverse table, as QuickDraw draws them
     let itable = harry_core::tint::inverse_table(&clut8());
+    // the start-up pictures likewise: the logo's greys are not in clut 8
+    for id in harry_data::START_PICTURES {
+        let p = picture(&[&titles], id)?;
+        let pal = p.palette.as_ref().ok_or(format!("PICT {id}: not an 8-bit picture"))?;
+        let to_screen = |rgb: [u8; 3]| clut.get(&rgb).copied().unwrap_or_else(|| harry_core::tint::color2index(&itable, rgb.map(|v| u16::from(v) * 0x101)));
+        let pixels = p.pixels.iter().map(|&i| Some(to_screen(pal[i as usize]))).collect();
+        pictures.insert(id, Image { width: p.width, height: p.height, pixels });
+    }
     let mut icons = BTreeMap::new();
     for id in harry_data::ICONS {
         let c = harry_original::cicn::decode(gfx.get(b"cicn", id).map_err(|e| format!("cicn {id}: {e}"))?);

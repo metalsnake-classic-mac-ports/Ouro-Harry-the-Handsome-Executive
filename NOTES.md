@@ -174,6 +174,31 @@ tests against Basilisk II.
 - Ends when the "level done" flag is set; then `EndLevelEffect` if comfort
   or corporate favor dropped below 1.
 
+### Start-up (`main`)
+
+- After the checks (screen at least 640 × 480, prefs, resources):
+  `GammaFadeOut(8)`, 8-bit colour, `InitSAT` - its backdrop is `Harry
+  Titles` PICT 131, the Ambrosia logo (259 × 342), drawn centred
+  (`FUN_1005dacc` mode 2: (190, 69) on 640 × 480) on black -, the window
+  shown, `GammaFadeIn(8)`. The logo stands while the sound and the music
+  start: `SetMusic(600)` here already (the main menu sets it only if
+  another tune plays, so it plays on into the menu).
+- Then `GammaFadeOut(8)`, PICT 128 (the loading screen, 640 × 480, with
+  an empty bar and "Loading...") on the whole screen, `GammaFadeIn(8)`,
+  `Init3DProgBar(205, 423, 228)`, the sprites, faces, tiles loaded,
+  `Update3DProgBar(0x10000)`; then `MainMenu` (which fades out and in
+  again). The bar (`Update3DProgBar(p)`, filled = p × 228 >> 16): below 9
+  pixels a flat block of (40 %, 40 %, 80 %); else a tube - the left
+  column (39, 39, 81 %), the next one shaded by row, rows shaded (39,
+  61, 81, 100, 81, 61, 39, 19 %, 0 % blue-grey to white and back), the
+  right end darker -, a black column after it and two of shadow (32 %,
+  55 % grey) while there is room. Its left column is drawn 10 rows high
+  in the back buffer, but only the bar's 9 rows are copied to the screen.
+- Seen in SheepShaver (2026-12-09, frames every 0.3 s): the logo a
+  moment, the loading screen with its bar about 1.5 s, the menu - each
+  as long as its loading takes; the port waits a fixed time ("Port
+  improvements"). The port's bar matches the emulator's pixel for pixel.
+
 ### Main menu (`MainMenu`, `DrawMainMenu`)
 
 - Fade out (8), PICT 130 (Titles) on the whole screen, fade in (8),
@@ -2261,7 +2286,9 @@ the game's TOC (it may stop in a library).
   their header rects, the 9 tile sets of Episode 1 (foreground with its
   mask as transparency), the collision masks (`cicn` 290, 299, 571–574,
   598, 599, 1299; the wall sheet PICT 160), `Harry Titles` PICT 129 (the
-  game screen) and 150 (the meters), the meters' rounded ends (cicn
+  game screen) and 150 (the meters), 131 and 128 (the start-up screens;
+  the logo's greys mapped through clut 8's inverse table as QuickDraw
+  does, optional in the pack: older packs start without them), the meters' rounded ends (cicn
   10135–10137, `icons/`), the world's pictures and end fields (`world/`,
   `world.txt`; pack format 3), and the 15 levels as text (all
   decoded fields; the undecoded bytes, empty in Episode 1, are left out).
@@ -2537,6 +2564,13 @@ Where the port deliberately differs from the original (the game logic in
   accident. The port needs a press made during the picture (a new key
   or mouse button event, key repeat ignored); a press in the first 8
   rows ends it with the 8th.
+- **Start-up screens.** The Ambrosia logo and the loading screen show at
+  the first start (settings `start_up_seen`), afterwards only with the
+  option "Logo at Start" (asked for 2026-12-09); the original shows them
+  every time. They stand a fixed time - the logo 2 s, the bar fills in
+  1.5 s, then half a second - where the original's last as long as its
+  loading; a key or a click goes on to the menu at once (the music
+  started on the way still starts).
 - **Menu.** Letters by the layout as in the game; C (and R, as in the
   original) for CONTINUE GAME and O and P for OPTIONS (asked for
   2026-12-09: the original's O for continue and P for preferences read
