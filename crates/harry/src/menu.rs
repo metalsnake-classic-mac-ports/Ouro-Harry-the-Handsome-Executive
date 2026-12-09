@@ -2,7 +2,8 @@
 //! screen, six buttons on the right (pressed: PICT 4901–4906, released:
 //! 4911–4916) taken with the mouse (`TrackClickOnCommandButton`) or a
 //! key: N new game, O / R continue, I instructions, P options, C
-//! credits, Q quit; X a message. Instructions (PICT 132) replace the
+//! credits, Q quit; X a message. The port: C (and R) continue, O and P
+//! options, the credits by the mouse or the arrows only. Instructions (PICT 132) replace the
 //! left part of the screen; the credits (`FUN_10055f90`: DLOG 600, PICT
 //! 4804 with PICT 4803 scrolling in it) are a window over the menu.
 //!
@@ -207,12 +208,12 @@ impl Menu {
         }
         let button = match c {
             'n' => Button::NewGame,
-            'o' | 'r' => Button::Continue,
+            // the original: O / R continue, C credits
+            'c' | 'r' => Button::Continue,
             'l' => Button::Levels,
             't' => Button::Timeline,
             'i' => Button::Instructions,
-            'p' => Button::Options,
-            'c' => Button::Credits,
+            'o' | 'p' => Button::Options,
             'q' => Button::Quit,
             'x' if self.x_wait == 0 => {
                 self.x_wait = 30;
@@ -490,7 +491,10 @@ mod tests {
         let Some(data) = pack() else { return };
         let fonts = Fonts::load();
         let mut m = Menu::new();
-        m.key('c');
+        // C is CONTINUE GAME's now: the credits by the arrows
+        m.arrow(ouro_ui::Key::End);
+        m.arrow(ouro_ui::Key::Up);
+        m.arrow(ouro_ui::Key::Accept);
         for _ in 0..10 {
             m.tick(&data);
         }

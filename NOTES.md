@@ -2534,7 +2534,10 @@ Where the port deliberately differs from the original (the game logic in
   accident. The port needs a press made during the picture (a new key
   or mouse button event, key repeat ignored); a press in the first 8
   rows ends it with the 8th.
-- **Menu.** Letters by the layout as in the game; the credits close
+- **Menu.** Letters by the layout as in the game; C (and R, as in the
+  original) for CONTINUE GAME and O and P for OPTIONS (asked for
+  2026-12-09: the original's O for continue and P for preferences read
+  oddly), so the credits have no letter; the credits close
   with a key too (the original: only a click in them); a button taken by
   key is drawn released again; Escape in the menu quits; no registration
   line under the menu. Level jumps for testing are F7 / F8 (N and P are
