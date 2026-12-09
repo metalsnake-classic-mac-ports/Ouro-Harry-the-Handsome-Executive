@@ -54,8 +54,10 @@ Continue Game, Instructions, Options, Credits, Quit, and a box with
 Continue, Levels and Timeline), the story, the levels, music and sound; a
 level number starts it at once. As in every Ouro port, dying costs no game
 (the level starts again; the panel counts your deaths), any level can be
-chosen in the level selection (L, with your best, first and latest time),
-Esc or quitting keeps the game for Continue, and Backspace rewinds: it
+chosen in the level selection (L, with your best, first and latest time,
+and the story pictures between the levels once you have reached them),
+Esc or quitting keeps the game for Continue (the menu's box then also
+offers the stories of the level you left), and Backspace rewinds: it
 shows the snapshots (one every 5 seconds, and each copier save) as a
 timeline to play on from. A data pack on the
 command line, in `HARRY_DATA`, or as `ouro-harry-data.zip` next to the

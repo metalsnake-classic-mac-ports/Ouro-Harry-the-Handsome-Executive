@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The level selection lists the story pictures between the levels (The Beginning, after
+  levels 3, 5, 6, 7, 10 and 11, before level 11, after 14, The End); a story opens once the
+  level before it is done and plays on its own, then the selection comes back.
+- After Esc in a game the menu's box offers the stories of the level you left, before and
+  after it (once unlocked).
+
+### Fixed
+
+- A key pressed between two ticks of a sequence was lost, so a story picture sometimes did
+  not end on a key press.
+- The panel's texts no longer flash over the main menu while it fades in.
+
 ## [0.2.1] - 2026-11-23
 
 Built with [ouro-framework](https://github.com/metalsnake-classic-mac-ports/ouro-framework)

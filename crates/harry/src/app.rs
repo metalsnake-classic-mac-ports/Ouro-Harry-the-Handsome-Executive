@@ -12,6 +12,8 @@
 //! 3. The level selection (the main menu's box, or L) with the records
 //!    (`records.json`): a run is from the level's start to its exit,
 //!    deaths included; its time counts the game's frames (30 a second).
+//!    The world's stories sit between the levels (`crate::story`), and the
+//!    menu's box offers those of the kept game's level.
 //! 4. Continue: Escape in the game or quitting keeps the game
 //!    (`continue.json`, the snapshots in `continue/`); the menu's
 //!    Continue plays on exactly there. The original's question before a
@@ -38,7 +40,8 @@ use sdl3::event::Event;
 use sdl3::keyboard::{Keycode, Mod, Scancode};
 use sdl3::sys::keycode::SDL_KMOD_NONE;
 
-use crate::{FRAME, ScoreShown, TICK, audio, balloon, key_name, mac_code, mac_seconds, menu, options, picture, render, scenes, text, theme};
+use crate::story::{Entry, Story};
+use crate::{FRAME, ScoreShown, TICK, audio, balloon, key_name, mac_code, mac_seconds, menu, options, picture, render, scenes, story, text, theme};
 
 /// The game's frames a second; a snapshot every 5 seconds, an hour of them
 /// kept whole.
@@ -74,9 +77,9 @@ pub struct Input {
 
 /// What shows.
 pub enum Screen {
-    /// A sequence between frames (fades, pictures); the main menu after it,
-    /// else the game.
-    Scene { scenes: scenes::Scenes, then_menu: Option<menu::Menu> },
+    /// A sequence between frames (fades, pictures); the main menu (with a
+    /// page over it) after it, else the game.
+    Scene { scenes: scenes::Scenes, then_menu: Option<(menu::Menu, Option<MenuPage>)> },
     /// The main menu, perhaps with the options or a page over it.
     Menu { menu: menu::Menu, options: Option<options::Screen>, page: Option<MenuPage> },
     /// The game; it waits while something is over it.
@@ -153,8 +156,14 @@ pub struct App<'a> {
     frames: u64,
     /// A game is under way (kept when it is left).
     in_game: bool,
-    /// The level selection's start views.
-    previews: RefCell<HashMap<usize, render::Canvas>>,
+    /// The level of the game kept in this session.
+    kept_level: Option<usize>,
+    /// A key or mouse button pressed since the sequence's last tick (an
+    /// event can come between ticks; it waits for the next).
+    press_pending: bool,
+    /// The level selection's previews: the levels' start views, the
+    /// stories' pictures.
+    previews: RefCell<HashMap<Entry, render::Canvas>>,
 }
 
 /// Command-I (Control-I off the Mac) in the game: the options, the game
@@ -230,6 +239,8 @@ impl<'a> App<'a> {
             run_deaths: 0,
             frames: 0,
             in_game: direct,
+            kept_level: None,
+            press_pending: false,
             previews: RefCell::new(HashMap::new()),
         };
         app.screen = if direct {
@@ -239,8 +250,8 @@ impl<'a> App<'a> {
             let m = app.new_menu();
             let mut scenes = scenes::Scenes::new(app.start_screen(), true, Vec::new());
             // main: SetMusic(600), the menu
-            scenes.then = Some((app.menu_screen(&m), vec![scenes::Step::Music(600), scenes::Step::FadeIn(8)]));
-            Screen::Scene { scenes, then_menu: Some(m) }
+            scenes.then.push_back((app.menu_screen(&m), vec![scenes::Step::Music(600), scenes::Step::FadeIn(8)], false));
+            Screen::Scene { scenes, then_menu: Some((m, None)) }
         };
         app
     }
@@ -253,13 +264,37 @@ impl<'a> App<'a> {
         self.folder.as_ref().map(|d| d.join("continue"))
     }
 
-    /// The main menu, its box offering Continue and Timeline when a game is
-    /// kept.
+    /// The main menu, its box offering Continue, Timeline and the level's
+    /// stories when a game is kept.
     fn new_menu(&self) -> menu::Menu {
         let mut m = menu::Menu::new();
         m.kept = self.continue_file().is_some_and(|p| p.exists());
         m.snapshots = self.snapshots_folder().is_some_and(|d| d.join("index.json").exists());
+        if m.kept
+            && let Some(level) = self.kept_level()
+        {
+            m.stories = story::of_level(self.data, level).into_iter().filter(|&s| self.story_unlocked(s)).collect();
+        }
         m
+    }
+
+    /// The kept game's level (0-based): the one played when the game was
+    /// left in this session, else the one in Continue's file.
+    fn kept_level(&self) -> Option<usize> {
+        if self.kept_level.is_some() {
+            return self.kept_level;
+        }
+        /// Only the level of Continue's state.
+        #[derive(Deserialize)]
+        struct Level {
+            level: usize,
+        }
+        let file = self.continue_file()?;
+        file.exists().then(|| ouro_play::saved::load::<Level>(&file, ouro_play::saved::only(FORMAT)).map(|l| l.level)).flatten()
+    }
+
+    fn story_unlocked(&self, s: Story) -> bool {
+        story::unlocked(self.data, s, |n| self.records.done(n as i32))
     }
 
     fn snap(&self) -> Snap {
@@ -295,6 +330,7 @@ impl<'a> App<'a> {
         if !self.in_game {
             return;
         }
+        self.kept_level = Some(self.level);
         let (Some(file), Some(dir)) = (self.continue_file(), self.snapshots_folder()) else { return };
         if let Err(e) = ouro_play::saved::save(&file, FORMAT, &self.snap()) {
             eprintln!("{}: {e}", file.display());
@@ -307,6 +343,7 @@ impl<'a> App<'a> {
     /// The kept game is done with (won).
     fn forget(&mut self) {
         self.in_game = false;
+        self.kept_level = None;
         if let Some(f) = self.continue_file() {
             let _ = std::fs::remove_file(f);
         }
@@ -378,13 +415,58 @@ impl<'a> App<'a> {
         }
     }
 
-    /// Level `level`'s start view (the level selection's preview).
-    fn preview(&self, level: usize) -> render::Canvas {
+    /// The level selection's preview of an entry: a level's start view, a
+    /// story's picture.
+    fn preview(&self, entry: Entry) -> render::Canvas {
         self.previews
             .borrow_mut()
-            .entry(level)
-            .or_insert_with(|| render::draw(self.data, &start_game(self.data, self.assets, level, PlayerGlobals::new_game(), 1)))
+            .entry(entry)
+            .or_insert_with(|| match entry {
+                Entry::Level(level) => render::draw(self.data, &start_game(self.data, self.assets, level, PlayerGlobals::new_game(), 1)),
+                Entry::Story(s) => story::preview(self.data, s),
+            })
             .clone()
+    }
+
+    /// The level selection, on the level being played (or the one before).
+    fn level_selection(&self) -> MenuPage {
+        let mut l = ouro_ui::levels::Levels::default();
+        let entries = story::entries(self.data);
+        let k = entries.iter().position(|&e| e == Entry::Level(self.level)).unwrap_or(0);
+        l.select(k, SCREEN);
+        MenuPage::Levels(l)
+    }
+
+    /// A story played on its own (from the level selection or the menu's
+    /// box, if unlocked): the screen shown fades out, the story plays over
+    /// the game's screen, then the menu again with `page` over it.
+    fn play_story(&mut self, s: Story, page: Option<MenuPage>, now: Instant) {
+        if !self.story_unlocked(s) {
+            return;
+        }
+        let shown = self.compose().0;
+        let mut scenes = scenes::Scenes::new(shown, self.faded, vec![scenes::Step::FadeOut(8)]);
+        // the menu's page shows no panel texts
+        scenes.texts = false;
+        let mut backdrop = render::draw(self.data, &self.game);
+        backdrop.fill(16, 16, 448, 448, 255);
+        let mut steps = vec![scenes::Step::FadeIn(8)];
+        steps.extend(story::steps(self.data, s));
+        steps.push(scenes::Step::FadeOut(8));
+        scenes.then.push_back((backdrop, steps, true));
+        let m = self.new_menu();
+        let mut back = vec![scenes::Step::FadeIn(8)];
+        back.extend(scenes::menu_music());
+        // the menu's own picture, or the page that was open
+        let menu_picture = {
+            let keep = std::mem::replace(&mut self.screen, Screen::Menu { menu: m, options: None, page });
+            let picture = self.compose().0;
+            let Screen::Menu { menu: m, page, .. } = std::mem::replace(&mut self.screen, keep) else { unreachable!() };
+            scenes.then.push_back((picture, back, false));
+            (m, page)
+        };
+        self.screen = Screen::Scene { scenes, then_menu: Some(menu_picture) };
+        self.tick = now;
     }
 
     /// Rule 1: after a death the level again, from the last copier save
@@ -439,8 +521,8 @@ impl<'a> App<'a> {
         let mut scenes = scenes::Scenes::new(screen, self.faded, steps);
         let mut then = vec![scenes::Step::FadeIn(8)];
         then.extend(scenes::menu_music());
-        scenes.then = Some((self.menu_screen(&m), then));
-        self.screen = Screen::Scene { scenes, then_menu: Some(m) };
+        scenes.then.push_back((self.menu_screen(&m), then, false));
+        self.screen = Screen::Scene { scenes, then_menu: Some((m, None)) };
         self.tick = now;
     }
 
@@ -480,6 +562,8 @@ impl<'a> App<'a> {
     pub fn step(&mut self, events: impl IntoIterator<Item = Event>, input: &Input, now: Instant) -> bool {
         let data = self.data;
         let mut jump: Option<usize> = None;
+        // a row of the level selection taken
+        let mut taken: Option<usize> = None;
         // a key or mouse button pressed now (it can end a scrolled picture;
         // one held since before cannot)
         let mut pressed = false;
@@ -489,6 +573,9 @@ impl<'a> App<'a> {
         let mut leave = false;
         // play on from this snapshot
         let mut rewind: Option<usize> = None;
+        // the level selection's rows: the levels and the stories
+        let entries = story::entries(data);
+        let rows = entries.len();
         for e in events {
             let in_game = matches!(self.screen, Screen::Game(_));
             match e {
@@ -503,7 +590,7 @@ impl<'a> App<'a> {
                 Event::MouseButtonDown { x, y, .. } => {
                     pressed = true;
                     let (x, y) = (x as i32, y as i32);
-                    let levels = data.levels.len();
+                    let levels = rows;
                     let tree = self.rewind.tree();
                     if let Some(o) = self.options_mut() {
                         opt_event = opt_event.or(o.mouse(x, y, true));
@@ -511,7 +598,7 @@ impl<'a> App<'a> {
                         match &mut self.screen {
                             Screen::Menu { page: Some(MenuPage::Levels(l)), .. } => {
                                 if let Some(ouro_ui::levels::Choice::Take(k)) = l.mouse(x, y, true, levels, SCREEN) {
-                                    jump = Some(k);
+                                    taken = Some(k);
                                 }
                             }
                             Screen::Menu { page: Some(MenuPage::Timeline(t)), .. } | Screen::Game(Overlay::Timeline(t)) => {
@@ -526,7 +613,7 @@ impl<'a> App<'a> {
                 }
                 Event::MouseMotion { x, y, .. } => {
                     let (x, y) = (x as i32, y as i32);
-                    let levels = data.levels.len();
+                    let levels = rows;
                     let tree = self.rewind.tree();
                     if let Some(o) = self.options_mut() {
                         o.mouse(x, y, false);
@@ -545,7 +632,7 @@ impl<'a> App<'a> {
                 }
                 Event::MouseWheel { y, .. } => {
                     if let Screen::Menu { page: Some(MenuPage::Levels(l)), .. } = &mut self.screen {
-                        l.wheel(y.round() as i32, data.levels.len(), SCREEN);
+                        l.wheel(y.round() as i32, rows, SCREEN);
                     }
                 }
                 Event::MouseButtonUp { x, y, .. } => {
@@ -562,14 +649,14 @@ impl<'a> App<'a> {
                 Event::KeyDown { scancode: Some(sc), .. }
                     if matches!(self.screen, Screen::Menu { page: Some(_), .. } | Screen::Game(Overlay::Timeline(_))) =>
                 {
-                    let levels = data.levels.len();
+                    let levels = rows;
                     let tree = self.rewind.tree();
                     let Some(k) = theme::ui_key(sc) else { continue };
                     match &mut self.screen {
                         Screen::Menu { page: page @ Some(MenuPage::Levels(_)), .. } => {
                             let Some(MenuPage::Levels(l)) = page else { continue };
                             match l.key(k, levels, SCREEN) {
-                                Some(ouro_ui::levels::Choice::Take(n)) => jump = Some(n),
+                                Some(ouro_ui::levels::Choice::Take(n)) => taken = Some(n),
                                 Some(ouro_ui::levels::Choice::Back) => *page = None,
                                 None => {}
                             }
@@ -654,6 +741,19 @@ impl<'a> App<'a> {
                 _ => {}
             }
         }
+        match taken.and_then(|k| entries.get(k)) {
+            Some(&Entry::Level(n)) => jump = Some(n),
+            // a story: played, then back to the selection as it was
+            // (a locked one: nothing, the lines under its preview say why)
+            Some(&Entry::Story(s)) if self.story_unlocked(s) => {
+                if let Screen::Menu { page, .. } = &mut self.screen {
+                    let page = page.take();
+                    self.play_story(s, page, now);
+                }
+            }
+            Some(&Entry::Story(_)) => {}
+            None => {}
+        }
         if let Some(n) = jump {
             // F7 / F8, or a level of the level selection: a game from it
             let from_menu = matches!(self.screen, Screen::Menu { .. });
@@ -665,8 +765,9 @@ impl<'a> App<'a> {
         }
         if let Screen::Scene { scenes: sc, then_menu } = &mut self.screen {
             sc.music_faded = self.music_faded;
+            self.press_pending |= pressed;
             while self.tick <= now && !sc.done() {
-                sc.tick(data, std::mem::take(&mut pressed));
+                sc.tick(data, std::mem::take(&mut self.press_pending));
                 for c in std::mem::take(&mut sc.music) {
                     match c {
                         scenes::MusicCommand::Play(id) => self.mixer.music(id),
@@ -677,9 +778,10 @@ impl<'a> App<'a> {
             }
             self.music_faded = sc.music_faded;
             if sc.done() {
+                self.press_pending = false;
                 self.faded = sc.dark >= 256;
                 self.screen = match then_menu.take() {
-                    Some(menu) => Screen::Menu { menu, options: None, page: None },
+                    Some((menu, page)) => Screen::Menu { menu, options: None, page },
                     None => Screen::Game(Overlay::None),
                 };
                 self.next = now;
@@ -717,12 +819,13 @@ impl<'a> App<'a> {
                 self.show_game_start(true, now);
             }
             Some(menu::Action::Levels) => {
-                let mut l = ouro_ui::levels::Levels::default();
-                l.select(self.level.min(data.levels.len() - 1), SCREEN);
+                let l = self.level_selection();
                 if let Screen::Menu { page, .. } = &mut self.screen {
-                    *page = Some(MenuPage::Levels(l));
+                    *page = Some(l);
                 }
             }
+            // a story of the kept game's level (the menu's box)
+            Some(menu::Action::Story(s)) => self.play_story(s, None, now),
             Some(menu::Action::Timeline) => {
                 self.load_snapshots();
                 let mut view = ouro_ui::timeline::Timeline::default();
@@ -912,15 +1015,45 @@ impl<'a> App<'a> {
                 match page {
                     Some(MenuPage::Levels(levels)) => {
                         let mut c = render::Canvas::new(640, 480, 255);
-                        let rows: Vec<_> = data
-                            .levels
+                        let entries = story::entries(data);
+                        let done = |n: usize| self.records.done(n as i32);
+                        let rows: Vec<_> = entries
                             .iter()
-                            .enumerate()
-                            .map(|(k, l)| ouro_ui::levels::Row { number: Some(k as i32 + 1), name: l.name.clone(), done: self.records.done(k as i32 + 1), locked: false })
+                            .map(|&e| match e {
+                                Entry::Level(k) => {
+                                    ouro_ui::levels::Row { number: Some(k as i32 + 1), name: data.levels[k].name.clone(), done: done(k + 1), locked: false }
+                                }
+                                Entry::Story(s) => ouro_ui::levels::Row { number: None, name: story::title(s), done: false, locked: !self.story_unlocked(s) },
+                            })
                             .collect();
-                        let k = levels.selected.min(data.levels.len() - 1);
-                        let preview = self.preview(k);
-                        let l = levels.draw(&look, &mut c, SCREEN, "Levels", &rows, &self.records.lines(k as i32 + 1), |c, r| theme::scaled_into(c, r, &preview));
+                        let entry = entries[levels.selected.min(entries.len() - 1)];
+                        // the chosen level: its records; the chosen story:
+                        // what unlocks it
+                        let (details, open) = match entry {
+                            Entry::Level(k) => (self.records.lines(k as i32 + 1), true),
+                            Entry::Story(s) if self.story_unlocked(s) => (vec![("Story: Return plays it".to_string(), ouro_ui::Ink::Normal)], true),
+                            Entry::Story(s) => {
+                                let n = story::needs(data, s).unwrap_or(1);
+                                (vec![(format!("Finish level {n} to unlock"), ouro_ui::Ink::Normal), ("this story.".to_string(), ouro_ui::Ink::Normal)], false)
+                            }
+                        };
+                        let preview = open.then(|| self.preview(entry));
+                        let mut l = levels.draw(&look, &mut c, SCREEN, "Levels", &rows, &details, |c, r| match &preview {
+                            Some(p) => theme::scaled_into(c, r, p),
+                            None => c.fill(r.left, r.top, r.right - r.left, r.bottom - r.top, 255),
+                        });
+                        if !open {
+                            use ouro_ui::Theme;
+                            let r = ouro_ui::levels::layout(SCREEN).preview;
+                            let w = look.width(ouro_ui::Role::Row, "Locked");
+                            l.push(look.text(
+                                (r.left + r.right) as f32 / 2.0 - w / 2.0,
+                                ((r.top + r.bottom) / 2 + 4) as f32,
+                                ouro_ui::Role::Row,
+                                ouro_ui::Ink::Dim,
+                                "Locked",
+                            ));
+                        }
                         (c, l, dark)
                     }
                     Some(MenuPage::Timeline(view)) => self.timeline_picture(view, &look, dark),
@@ -1276,6 +1409,101 @@ mod tests {
         assert_eq!((d.app.game.counter.current, d.app.game.g.comfort, d.app.game.g.score), (3, 72, score), "the level again as it began");
         let (_, lines, _) = d.app.compose();
         assert!(lines.iter().any(|l| l.text == "Deaths: 1"));
+    }
+
+    /// A picture of the app now, with HARRY_SCENE_DUMP=<dir>.
+    fn dump(d: &Driver, name: &str) {
+        if let Ok(dir) = std::env::var("HARRY_SCENE_DUMP") {
+            let (c, lines, dark) = d.app.compose();
+            crate::write_picture(&std::path::Path::new(&dir).join(format!("{name}.bmp")), &c, &lines, dark, d.app.fonts).unwrap();
+        }
+    }
+
+    /// The stories: in the level selection between the levels (locked
+    /// until the level before is done), played on their own and back to
+    /// the selection; in the menu's box for the kept game's level.
+    #[test]
+    fn the_stories_play_from_the_level_selection_and_the_menu() {
+        let Ok(data) = harry_data::pack::read(crate::BUNDLED) else { return };
+        let loaded = crate::Loaded::new(&data).unwrap();
+        let face_bounds = |f: i16| data.faces.get(&f).map_or([0; 4], |x| x.bounds);
+        let assets = loaded.assets(&face_bounds);
+        let fonts = text::Fonts::load();
+        let t0 = Instant::now();
+        let prefs = std::env::temp_dir().join(format!("harry-stories-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&prefs);
+        std::fs::create_dir_all(&prefs).unwrap();
+        let game = start_game(&data, &assets, 0, PlayerGlobals::new_game(), 1);
+        let app =
+            App::new(&data, &assets, &fonts, options::Settings::default(), None, Some(prefs.join("save")), audio::Mixer::silent(&data), game, 0, false, t0);
+        let mut d = Driver { app, now: t0, input: Input::default(), steps: 0 };
+        d.run(Duration::from_secs(3));
+        // the selection opens on level 1, the beginning's story above it
+        d.press(Scancode::L, Mod::NOMOD);
+        dump(&d, "levels_level1");
+        d.press(Scancode::Up, Mod::NOMOD);
+        dump(&d, "levels_story_beginning");
+        let (_, lines, _) = d.app.compose();
+        assert!(lines.iter().any(|l| l.text == "Story: Return plays it"));
+        d.press(Scancode::Return, Mod::NOMOD);
+        assert_eq!(d.app.describe(), "scene");
+        d.run(Duration::from_secs(5));
+        dump(&d, "story_beginning_scrolling");
+        // a key ends the picture; then the selection again, on the story
+        d.press(Scancode::Space, Mod::NOMOD);
+        d.run(Duration::from_secs(5));
+        assert_eq!(d.app.describe(), "menu+levels");
+        let Screen::Menu { page: Some(MenuPage::Levels(l)), .. } = &d.app.screen else { unreachable!() };
+        assert_eq!(l.selected, 0);
+        // the story after level 3 (rows: story, 1, 2, 3, story): locked
+        for _ in 0..4 {
+            d.press(Scancode::Down, Mod::NOMOD);
+        }
+        dump(&d, "levels_story_locked");
+        let (_, lines, _) = d.app.compose();
+        assert!(lines.iter().any(|l| l.text == "Finish level 3 to unlock"));
+        d.press(Scancode::Return, Mod::NOMOD);
+        assert_eq!(d.app.describe(), "menu+levels", "a locked story does not play");
+        // level 3 done: it opens
+        d.app.records.add(3, 1000, 0);
+        d.press(Scancode::Return, Mod::NOMOD);
+        assert_eq!(d.app.describe(), "scene");
+        d.run(Duration::from_secs(3));
+        d.press(Scancode::Space, Mod::NOMOD);
+        d.run(Duration::from_secs(5));
+        assert_eq!(d.app.describe(), "menu+levels");
+
+        // level 3 from the selection, left with Escape: the menu's box
+        // offers its story after it
+        d.press(Scancode::Up, Mod::NOMOD);
+        d.press(Scancode::Return, Mod::NOMOD);
+        d.until_game(Duration::from_secs(120));
+        assert_eq!(d.app.game.counter.current, 3);
+        d.press(Scancode::Escape, Mod::NOMOD);
+        d.run(Duration::from_secs(3));
+        assert_eq!(d.app.describe(), "menu");
+        dump(&d, "menu_kept_level3");
+        let Screen::Menu { menu: m, .. } = &d.app.screen else { unreachable!() };
+        assert_eq!(m.stories, [Story::After(2)]);
+        let (_, lines, _) = d.app.compose();
+        assert!(lines.iter().any(|l| l.text == "Story: After Level 3"));
+        // the last row of the box: Continue, Levels, Timeline, the story
+        d.press(Scancode::Up, Mod::NOMOD);
+        d.press(Scancode::Return, Mod::NOMOD);
+        assert_eq!(d.app.describe(), "scene");
+        d.run(Duration::from_secs(3));
+        d.press(Scancode::Space, Mod::NOMOD);
+        d.run(Duration::from_secs(5));
+        assert_eq!(d.app.describe(), "menu");
+        // Continue (the box's first row) plays on in level 3
+        d.press(Scancode::Return, Mod::NOMOD);
+        d.until_game(Duration::from_secs(10));
+        assert_eq!(d.app.game.counter.current, 3);
+        // a new app reads the kept game's level from Continue's file
+        let kept = d.app.kept_level;
+        d.app.kept_level = None;
+        assert_eq!(d.app.kept_level(), kept);
+        let _ = std::fs::remove_dir_all(&prefs);
     }
 
     #[test]

@@ -33,6 +33,7 @@ mod options;
 mod render;
 mod scenes;
 mod script;
+mod story;
 mod text;
 mod theme;
 

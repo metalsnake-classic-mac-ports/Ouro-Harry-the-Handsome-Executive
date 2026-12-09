@@ -71,9 +71,10 @@ pub struct Scenes {
     pub texts: bool,
     steps: VecDeque<Step>,
     running: Option<Running>,
-    /// What follows on another screen (a new game's start after a death or
-    /// the win): its screen and steps.
-    pub then: Option<(Canvas, Vec<Step>)>,
+    /// What follows on other screens, in turn (a new game's start after a
+    /// death or the win, the menu after a story): each its screen, its
+    /// steps and whether the panel's texts show on it.
+    pub then: VecDeque<(Canvas, Vec<Step>, bool)>,
     /// The music is faded out (`DAT_10072711`); kept by the caller.
     pub music_faded: bool,
     /// Music commands for the caller to pass on.
@@ -89,14 +90,14 @@ impl Scenes {
             texts: true,
             steps: steps.into(),
             running: None,
-            then: None,
+            then: VecDeque::new(),
             music_faded: false,
             music: Vec::new(),
         }
     }
 
     pub fn done(&self) -> bool {
-        self.running.is_none() && self.steps.is_empty() && self.then.is_none()
+        self.running.is_none() && self.steps.is_empty() && self.then.is_empty()
     }
 
     /// One tick (1/60 s). `pressed`: a key or the mouse button was pressed
@@ -107,10 +108,10 @@ impl Scenes {
         loop {
             if self.running.is_none() {
                 if self.steps.is_empty()
-                    && let Some((image, steps)) = self.then.take()
+                    && let Some((image, steps, texts)) = self.then.pop_front()
                 {
                     self.image = image;
-                    self.texts = true;
+                    self.texts = texts;
                     self.steps = steps.into();
                 }
                 let Some(step) = self.steps.pop_front() else { return };
@@ -363,12 +364,25 @@ pub fn up_level(old: &harry_core::Level, new: &harry_core::Level, world: &harry_
     s
 }
 
-/// `UpLevel` past the last level: `EndLevelEffect`, then `Win`: the win
-/// music, the world's picture scrolled (without its scroll music), a long
-/// fade out, its win picture on the whole screen for its seconds, the
-/// music and the screen fade out.
+/// `UpLevel` past the last level: `EndLevelEffect`, then `Win`.
 pub fn win(world: &harry_data::WorldInfo) -> Vec<Step> {
     let mut s = vec![Step::EndLevel];
+    s.extend(ending(world));
+    s
+}
+
+/// A story picture played on its own (the port's level selection and
+/// menu): scrolled with the world's scroll music, as `ScrollPlot` plays it
+/// between levels.
+pub fn story(pict: i16, world: &harry_data::WorldInfo) -> Vec<Step> {
+    scroll_plot(pict, world.scroll_music)
+}
+
+/// `Win`: the win music, the world's picture scrolled (without its scroll
+/// music), a long fade out, its win picture on the whole screen for its
+/// seconds, the music and the screen fade out.
+pub fn ending(world: &harry_data::WorldInfo) -> Vec<Step> {
+    let mut s = Vec::new();
     if world.win_music != 0 {
         s.extend([
             Step::FadeMusic { out: true, ticks: 6 },

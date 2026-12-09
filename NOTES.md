@@ -2575,6 +2575,21 @@ Where the port deliberately differs from the original (the game logic in
   deaths included; its time counts the game's frames (30 a second) while
   playing (decided for Harry 2026-11-20; open to change). A level chosen
   there starts a new game at it (72 / 72 / 72, no items), with its story.
+  The world's story pictures stand between the levels (`crates/harry/src/story.rs`,
+  as Quagmire lists its story sequences): a level's info #6 before it,
+  info #5 after it, the last level's after it being `Win` ("Story: The
+  End"; `UpLevel` past the last level plays `Win`, not info #5). The
+  original names none: "The Beginning", "Before / After Level n", "The
+  End". A story is locked (dim, "Finish level n to unlock") until the level
+  before it is done, so it does not give away what comes; chosen, it plays
+  as between levels (with the world's scroll music, a key ends it) over
+  the game's screen, then the selection comes back. Its preview is the top
+  of its picture.
+- **The level's stories in the menu** (asked for 2026-12-09). After
+  Escape in a game the main menu's box offers the kept game's level's
+  stories (before and after it, those unlocked); played, the menu comes
+  back and Continue plays on. The level comes from the game left in this
+  session, else from `continue.json`.
 - **Continue** (rule 4). Escape in the game, ⌘Q or the close box keep the
   game (`continue.json`: the core's state and the port's counters,
   format 1); Continue in the menu's box plays on exactly there, with the
