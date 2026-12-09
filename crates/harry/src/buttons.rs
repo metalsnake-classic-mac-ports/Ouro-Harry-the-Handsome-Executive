@@ -59,6 +59,9 @@ const WORDS: [&str; 6] = ["NEW GAME", "CONTINUE GAME", "INSTRUCTIONS", "OPTIONS"
 
 /// The labels start here (after the bullet, x 9–13).
 const TEXT_LEFT: usize = 17;
+/// Where a heading's letters start (without a bullet): room for the glow
+/// on their left.
+pub const HEADING_LEFT: usize = 12;
 /// A space between words: the original's 4 dark columns less the 1
 /// between letters.
 const SPACE: usize = 3;
@@ -93,6 +96,21 @@ impl Rgb {
     fn lighten(&mut self, x: usize, y: usize, c: [f32; 3]) {
         let o = self.get(x, y);
         self.set(x, y, [o[0].max(c[0]), o[1].max(c[1]), o[2].max(c[2])]);
+    }
+
+    /// The picture `dy` rows lower (higher when negative), black where it
+    /// leaves.
+    fn moved_down(&self, dy: i32) -> Rgb {
+        let mut out = Rgb::new(self.width, self.height);
+        for y in 0..self.height as i32 {
+            let sy = y - dy;
+            if (0..self.height as i32).contains(&sy) {
+                for x in 0..self.width {
+                    out.set(x, y as usize, self.get(x, sy as usize));
+                }
+            }
+        }
+        out
     }
 
     /// Columns `from..to` as a picture of their own.
@@ -162,6 +180,14 @@ impl Rgb {
     }
 }
 
+/// The first and last rows with bright light.
+fn light_rows(g: &Rgb) -> (usize, usize) {
+    let lit = |y: usize| (0..g.width).any(|x| bright(g.get(x, y)));
+    let top = (0..g.height).find(|&y| lit(y)).unwrap_or(0);
+    let bottom = (0..g.height).rev().find(|&y| lit(y)).unwrap_or(0);
+    (top, bottom)
+}
+
 /// A letter's bright light (its strokes; the dimmer edge is its blur).
 fn bright(c: [f32; 3]) -> bool {
     c[1] > 150.0 && c[0] < 100.0
@@ -171,6 +197,8 @@ fn bright(c: [f32; 3]) -> bool {
 /// of its edge on either side.
 fn letters(data: &GameData, clut: &[[u8; 3]; 256]) -> HashMap<char, Rgb> {
     let mut found = HashMap::new();
+    // each letter with its rows of light (top, bottom)
+    let mut cut: Vec<(char, Rgb, (usize, usize))> = Vec::new();
     for (n, word) in WORDS.iter().enumerate() {
         let Some(p) = data.pictures.get(&(4911 + n as i16)) else { continue };
         let button = Rgb::from_image(p, clut);
@@ -191,20 +219,41 @@ fn letters(data: &GameData, clut: &[[u8; 3]; 256]) -> HashMap<char, Rgb> {
             continue;
         }
         for (ch, (from, to)) in chars.into_iter().zip(runs) {
-            found.entry(ch).or_insert_with(|| button.columns(from - 1, (to + 2).min(button.width)));
+            let g = button.columns(from - 1, (to + 2).min(button.width));
+            let rows = light_rows(&g);
+            cut.push((ch, g, rows));
+        }
+    }
+    // The original's letters do not all stand alike: most fill rows 8-18,
+    // NEW GAME's E, G, A and M reach a row higher (7-18), QUIT's stand a
+    // row higher (7-17). A letter is taken where it has the usual rows
+    // (the most common), else moved to their bottom.
+    let mut counts: HashMap<(usize, usize), usize> = HashMap::new();
+    for (_, _, rows) in &cut {
+        *counts.entry(*rows).or_default() += 1;
+    }
+    let usual = counts.into_iter().max_by_key(|&(_, n)| n).map_or((0, 0), |(rows, _)| rows);
+    for (ch, g, rows) in &cut {
+        if *rows == usual {
+            found.insert(*ch, g.clone());
+        }
+    }
+    for (ch, g, rows) in cut {
+        if !found.contains_key(&ch) {
+            found.insert(ch, g.moved_down(usual.1 as i32 - rows.1 as i32));
         }
     }
     // L: C without its top bar (and its edge), the left bar up to the top
     if let Some(c) = found.get(&'C').cloned() {
         let top = (0..c.height).find(|&y| (0..c.width).any(|x| bright(c.get(x, y)))).unwrap_or(0);
+        // the bar's edge lies above or below it (C of CONTINUE GAME: above,
+        // of CREDITS: below): the rows down to the one under the bar go,
+        // the left bar's columns are filled in like the row under them
         let mut l = c.clone();
-        for y in 0..=top {
+        for y in 0..=top + 1 {
             for x in 0..l.width {
-                l.set(x, y, [0.0; 3]);
+                l.set(x, y, if y >= top && x < 3 { c.get(x, top + 2) } else { [0.0; 3] });
             }
-        }
-        for x in 0..3.min(l.width) {
-            l.set(x, top, c.get(x, top + 2));
         }
         found.insert('L', l);
     }
@@ -280,7 +329,8 @@ impl Faces {
                 }
             }
         } else if !bullet {
-            x = 1;
+            // room on the left for the glow
+            x = HEADING_LEFT;
         }
         for ch in text.chars() {
             if ch == ' ' {
@@ -325,6 +375,18 @@ mod tests {
             v.into_iter().collect()
         };
         assert_eq!(have, "ACDEGILMNOPQRSTUVW");
+        // all on the same rows (NEW GAME's W is a row taller, as drawn; QUIT's
+        // Q, a row higher, has its tail down to the others' bottom)
+        for (ch, g) in &letters {
+            let rows = light_rows(g);
+            assert!(rows == (8, 18) || (matches!(ch, 'W' | 'Q') && rows == (7, 18)), "{ch}: {rows:?}");
+            if std::env::var_os("LETTERS").is_some() {
+                eprintln!("{ch}");
+                for y in 6..20 {
+                    eprintln!("{}", (0..g.width).map(|x| if bright(g.get(x, y)) { '#' } else if g.get(x, y)[1] > 40.0 { '+' } else { '.' }).collect::<String>());
+                }
+            }
+        }
         let faces = Faces::new(&data);
         for b in [Button::Levels, Button::Timeline] {
             let (r, p) = (faces.get(b, false).unwrap(), faces.get(b, true).unwrap());

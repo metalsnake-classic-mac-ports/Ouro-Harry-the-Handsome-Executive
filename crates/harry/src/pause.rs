@@ -156,19 +156,23 @@ impl Pause {
         }
         c.fill(LEFT, BLACK_TOP, buttons::WIDTH as i32, BLACK_BOTTOM - BLACK_TOP, BLACK);
         let tops = self.tops();
-        // the heading centred over the buttons' letters
-        let heading_left = LEFT + (buttons::WIDTH as i32 - self.heading_width()) / 2;
+        // the heading's letters centred over the buttons
+        let (first, last) = self.heading_letters();
+        let heading_left = LEFT + (buttons::WIDTH as i32 - (last - first)) / 2 - first;
         c.draw_picture(&self.heading, heading_left.max(0) as usize, tops[0] as usize);
         for (k, ((released, lit), top)) in self.faces.iter().zip(&tops[1..]).enumerate() {
             c.draw_picture(if k == self.chosen { lit } else { released }, LEFT as usize, *top as usize);
         }
     }
 
-    /// How wide the heading's light is (its last lit column).
-    fn heading_width(&self) -> i32 {
+    /// Where the heading's letters start and end (its bright columns).
+    fn heading_letters(&self) -> (i32, i32) {
+        let clut = harry_data::clut8();
         let h = &self.heading;
-        let lit = |x: usize| (0..h.height).any(|y| h.get(x, y).is_some_and(|i| i != BLACK));
-        (0..h.width).rev().find(|&x| lit(x)).map_or(0, |x| x as i32 + 1)
+        let bright = |x: usize| (0..h.height).any(|y| h.get(x, y).is_some_and(|i| clut[i as usize][1] > 150 && clut[i as usize][0] < 100));
+        let first = (0..h.width).find(|&x| bright(x)).unwrap_or(0);
+        let last = (0..h.width).rev().find(|&x| bright(x)).unwrap_or(0);
+        (first as i32, last as i32 + 1)
     }
 
     /// The entry chosen now (for the tests).

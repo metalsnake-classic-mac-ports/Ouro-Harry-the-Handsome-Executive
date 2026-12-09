@@ -2546,8 +2546,10 @@ Where the port deliberately differs from the original (the game logic in
   2026-12-09: the port's entries in the same look, in place of a box at
   the bottom left): LEVELS (also L) after CONTINUE GAME, TIMELINE (also
   T) when a kept game has snapshots. Their labels are set from the
-  letters of PICT 4911–4916 (`crates/harry/src/buttons.rs`); the
-  original has no L and no V: L is its C without the top bar, V its U
+  letters of PICT 4911–4916 (`crates/harry/src/buttons.rs`), each from
+  a button where it stands on the usual rows 8–18 (NEW GAME's E, G, A, M
+  reach row 7, QUIT's letters stand a row higher; mixed they would not
+  line up); the original has no L and no V: L is its C without the top bar, V its U
   narrower towards the bottom. Pressed they glow like PICT 4901–4906 (the
   light blurred by 1.5 and 5 pixels, added; fitted to the original's
   pressed buttons). With 7 or 8 buttons they stand 28 or 24 px apart
