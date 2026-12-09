@@ -270,7 +270,8 @@ impl Default for LevelStart {
 }
 
 impl LevelStart {
-    fn of(g: &PlayerGlobals) -> Self {
+    /// The level's start as `g` has it.
+    pub fn of(g: &PlayerGlobals) -> Self {
         LevelStart {
             score: g.score,
             comfort: g.comfort,

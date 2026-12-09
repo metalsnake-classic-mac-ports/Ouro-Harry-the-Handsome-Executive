@@ -323,7 +323,7 @@ impl<'a> App<'a> {
     /// from 0, no snapshots.
     fn begin(&mut self, level: usize) {
         self.level = level;
-        self.game = start_game(self.data, self.assets, level, PlayerGlobals::new_game(), self.game.rng.seed);
+        self.game = start_game(self.data, self.assets, level, crate::carry::new_game_at(&self.data.levels, level), self.game.rng.seed);
         self.deaths = 0;
         self.run_frames = 0;
         self.run_deaths = 0;
@@ -428,7 +428,7 @@ impl<'a> App<'a> {
             .borrow_mut()
             .entry(entry)
             .or_insert_with(|| match entry {
-                Entry::Level(level) => render::draw(self.data, &start_game(self.data, self.assets, level, PlayerGlobals::new_game(), 1)),
+                Entry::Level(level) => render::draw(self.data, &start_game(self.data, self.assets, level, crate::carry::new_game_at(&self.data.levels, level), 1)),
                 Entry::Story(s) => story::preview(self.data, s),
             })
             .clone()

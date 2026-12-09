@@ -55,7 +55,8 @@ mouse, the letters or the arrows and Return), the story, the levels, music and s
 level number starts it at once. As in every Ouro port, dying costs no game
 (the level starts again; the panel counts your deaths), any level can be
 chosen in the level selection (L, with your best, first and latest time,
-and the story pictures between the levels once you have reached them),
+and the story pictures between the levels once you have reached them;
+a later level brings the guns the levels before it hold),
 Esc pauses the game with a menu (Resume, the level's stories as Prologue
 and Epilogue, Timeline, Options, Main Menu, Quit), leaving or quitting keeps the game for
 Continue, and Backspace rewinds: it

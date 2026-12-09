@@ -1768,6 +1768,9 @@ turret. Each kind has `Init…` (once), `SETUP…` (per sprite), `HANDLE…`
   copier, 0x01f4 = 500 water cooler, 0x2707 = 9991 fade exit, 0x5208 =
   21000 ?), words +4…+a = info fields, +c and +e = position (pixels);
   the sprite is generated at (+e − 6, +c − 6) with its record index.
+  Records with byte 0 clear are skipped but may still hold an object:
+  Episode 1's level 1 keeps a staple gun, a B.A.D.A.S.S. and a shrapnel
+  gun there, never placed.
 - 0x11000: 16 records of 0x34 bytes, 0x11340: 16 records of 0x18 bytes -
   custom sprite tables (copied into the game state at level start and
   into saved games; `HitPlayerSprite` tests +0x0e == 3); empty in
@@ -2588,7 +2591,22 @@ Where the port deliberately differs from the original (the game logic in
   done run with its deaths. A run is from the level's start to its exit,
   deaths included; its time counts the game's frames (30 a second) while
   playing (decided for Harry 2026-11-20; open to change). A level chosen
-  there starts a new game at it (72 / 72 / 72, no items), with its story.
+  there starts a new game at it (72 / 72 / 72, score 0), with its story,
+  and with the guns the levels before it hold (decided 2026-12-09,
+  `crates/harry/src/carry.rs`): in the original Harry carries them from
+  level to level, so without them a later level is much harder (levels
+  7, 9, 10, 14 and 15 hold no gun; the boss's 150 points would take
+  about 120 kicks besides the barrels). Every staple gun, B.A.D.A.S.S.,
+  shrapnel gun and power of the swivel lying in an earlier level (or in
+  a blob's info #3) is given once, a gun with the 50 rounds its first
+  pick-up gives; nothing else - keys never carry over (`UpLevel` takes
+  them; every level holds the keys for its own locked doors), nor
+  points, meters, ammo, cans, pills or vials. Read from the levels, so a
+  fan world needs no list. Episode 1: the staple gun from level 4 on,
+  the B.A.D.A.S.S. from 6, the shrapnel gun from 9, the swivel from 12
+  (level 1's guns are unused entries, see "Data formats"). A death
+  restarts the level with them (the new game's `level_start` is its
+  globals).
   The world's story pictures stand between the levels (`crates/harry/src/story.rs`,
   as Quagmire lists its story sequences): a level's info #6 before it,
   info #5 after it, the last level's after it being `Win` ("Story: The

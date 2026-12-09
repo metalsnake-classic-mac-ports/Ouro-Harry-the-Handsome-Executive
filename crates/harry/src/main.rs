@@ -28,6 +28,7 @@ mod app;
 mod audio;
 mod balloon;
 mod buttons;
+mod carry;
 mod menu;
 mod music;
 mod options;
@@ -250,6 +251,8 @@ impl Loaded {
 
 fn new_game(data: &GameData, level: usize, g: PlayerGlobals, seed: u32) -> Game {
     let l = data.levels[level].clone();
+    // a restart after a death brings back what the game started with
+    let level_start = LevelStart::of(&g);
     Game {
         world: World::default(),
         physics: l.effective_physics(),
@@ -276,7 +279,7 @@ fn new_game(data: &GameData, level: usize, g: PlayerGlobals, seed: u32) -> Game 
         words: data.words.clone(),
         sounds: Vec::new(),
         audio: Default::default(),
-        level_start: LevelStart::default(),
+        level_start,
         track: Default::default(),
         keep_track: false,
             blits: Vec::new(),
@@ -354,7 +357,7 @@ fn main() -> Result<()> {
     let direct = args.get(2).is_some();
     let level: usize = args.get(2).and_then(|s| s.parse::<usize>().ok()).map_or(0, |n| n.clamp(1, data.levels.len()) - 1);
     let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.subsec_nanos() | 1);
-    let game = app::start_game(&data, &assets, level, PlayerGlobals::new_game(), seed);
+    let game = app::start_game(&data, &assets, level, carry::new_game_at(&data.levels, level), seed);
     // the saved game, the records and the kept game: beside the settings
     let folder = pref_dir();
     let save_path = folder.map(|d| d.join("Harry Save.hrsg"));

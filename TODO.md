@@ -6,7 +6,6 @@ git history.
 ## Game
 - [ ] `IntroLevel`'s text card for levels without a title picture (needed for fan worlds)
 - [ ] Logo and Splash screen: The very first start should show the Ambrosia Logo and Harry Splash screens, in the options it can be activated for future starts too
-- [ ] Choosing a Level should start the level with all the required items, normally the player would pick those up in previous levels, but when skipping levels those are missing and the level can't be completed. This probably requires a hardcoded list of items for each level
 
 
 ## The rules for all ports (`../CLAUDE.md`, "How every port plays", 2026-11-12)

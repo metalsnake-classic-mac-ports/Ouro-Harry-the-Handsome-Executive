@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   buttons, the game darkened behind it): Resume, the level's stories (Prologue before it,
   Epilogue after it, Ending after the last, once unlocked), Timeline, Options, Main Menu,
   Quit. The timeline, the options and a story come back to it.
+- A level started from the level selection brings the guns the levels before it hold
+  (staple gun, B.A.D.A.S.S., shrapnel gun, power of the swivel), each gun with the ammo of
+  its first pick-up, as the player would have carried them; read from the levels, so fan
+  worlds work too.
 
 ### Changed
 
