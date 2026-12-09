@@ -50,8 +50,8 @@ the packages):
     cargo run --release -p harry --features sdl3/build-from-source-static
 
 `ouro-harry [pack.zip] [level]` plays the game: main menu (New Game,
-Continue Game, Instructions, Options, Credits, Quit, and a box with
-Continue, Levels and Timeline), the story, the levels, music and sound; a
+Continue Game, Levels, Timeline, Instructions, Options, Credits, Quit; the
+mouse, the letters or the arrows and Return), the story, the levels, music and sound; a
 level number starts it at once. As in every Ouro port, dying costs no game
 (the level starts again; the panel counts your deaths), any level can be
 chosen in the level selection (L, with your best, first and latest time,

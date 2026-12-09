@@ -2538,12 +2538,21 @@ Where the port deliberately differs from the original (the game logic in
   with a key too (the original: only a click in them); a button taken by
   key is drawn released again; Escape in the menu quits; no registration
   line under the menu. Level jumps for testing are F7 / F8 (N and P are
-  needed by the key sequences). A box at the bottom left (the Ouro
-  ports' shared menu, ouro-ui, in Harry's look: `crates/harry/src/theme.rs`)
-  holds the port's entries: Continue (a kept game), Levels (also L),
-  Timeline (decided 2026-11-20: the picture menu and its buttons stay);
-  the CONTINUE GAME button plays on the kept game too, else, as before,
-  the record saved at a copier or a level's start in this session.
+  needed by the key sequences). The port's entries are buttons among the
+  original's (decided 2026-11-20: the picture menu and its buttons stay;
+  2026-12-09: the port's entries in the same look, in place of a box at
+  the bottom left): LEVELS (also L) after CONTINUE GAME, TIMELINE (also
+  T) when a kept game has snapshots. Their labels are set from the
+  letters of PICT 4911–4916 (`crates/harry/src/buttons.rs`); the
+  original has no L and no V: L is its C without the top bar, V its U
+  narrower towards the bottom. Pressed they glow like PICT 4901–4906 (the
+  light blurred by 1.5 and 5 pixels, added; fitted to the original's
+  pressed buttons). With 7 or 8 buttons they stand 28 or 24 px apart
+  instead of 31, around the original's middle, within the panel's black
+  (y 39–236; above and below, its rounded corners reach in). The arrows
+  choose a button (drawn lit, until the mouse is used), Return or Space
+  takes it. CONTINUE GAME plays on the kept game, else, as before, the
+  record saved at a copier or a level's start in this session.
 - **Options** (rule 9). The Ouro ports' options and keys pages (ouro-ui)
   instead of the preferences dialog (`crates/harry/src/options.rs`), over
   the whole screen: camera mode (the dialog's four), save between

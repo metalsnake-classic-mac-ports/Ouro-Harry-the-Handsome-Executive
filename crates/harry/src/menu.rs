@@ -6,11 +6,13 @@
 //! left part of the screen; the credits (`FUN_10055f90`: DLOG 600, PICT
 //! 4804 with PICT 4803 scrolling in it) are a window over the menu.
 //!
-//! The port adds a box at the bottom left (the Ouro ports' rules 3-5,
-//! ouro-ui's menu in Harry's look): Continue (a game kept when the program
-//! or the game was left), Levels (the level selection), Timeline (the
-//! kept game's snapshots); arrows and Return, a click, or L for Levels.
-//! The CONTINUE GAME button plays on the kept game too.
+//! The port's entries (the Ouro ports' rules 3 and 5) are buttons among
+//! the original's, in their look (`crate::buttons`): LEVELS (the level
+//! selection, also L) after CONTINUE GAME, TIMELINE (the kept game's
+//! snapshots, also T) when there are any; the buttons move closer to fit
+//! the panel. CONTINUE GAME plays on the kept game. Besides the mouse and
+//! the letters, the arrows choose a button (drawn lit) and Return or Space
+//! takes it.
 //!
 //! Also the boxes the port shows instead of the original's message
 //! dialogs.
@@ -18,6 +20,7 @@
 use harry_core::sound::{Channel, RATE, SoundEvent};
 use harry_data::GameData;
 
+use crate::buttons::{Button, Faces};
 use crate::render::Canvas;
 use crate::text::{Face, Fonts, Line};
 
@@ -32,11 +35,17 @@ const FIDGET: i16 = 199;
 const MESSAGE_SOUND: i16 = 206;
 
 /// The buttons as `TrackClickOnCommandButton` draws them: x 492 – 603,
-/// (top, bottom). `MainMenu` hits a click 1 px smaller to the right and
-/// bottom.
-const BUTTONS: [(i32, i32); 6] = [(44, 70), (75, 101), (106, 132), (137, 163), (168, 195), (200, 226)];
+/// the original's six 31 px apart from y 44 (to 226). `MainMenu` hits a
+/// click 1 px smaller to the right and bottom. More buttons move closer,
+/// centred on the original's column, within the panel's black.
 const LEFT: i32 = 492;
 const RIGHT: i32 = 603;
+const FIRST_TOP: i32 = 44;
+const STEP: i32 = 31;
+const CENTRE: i32 = FIRST_TOP + (5 * STEP + crate::buttons::HEIGHT as i32) / 2;
+/// The panel's black that the buttons may use (above and below it the
+/// panel's rounded corners reach in at the right).
+const PANEL: (i32, i32) = (39, 236);
 
 /// The X message (`ReportDialog`).
 const X_MESSAGE: &str =
@@ -49,25 +58,12 @@ pub enum Action {
     Continue,
     Options,
     Quit,
-    /// The level selection (the port's box, or L)
+    /// The level selection (the LEVELS button, or L)
     Levels,
     /// The kept game's snapshots
     Timeline,
 }
 
-/// The rows of the port's box.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Item {
-    Continue,
-    Levels,
-    Timeline,
-}
-
-/// The port's box: at the bottom left, over the chair's labels.
-fn port_area(rows: usize) -> ouro_ui::Rect {
-    let h = ouro_ui::menu::height(rows, false);
-    ouro_ui::Rect::new(28, 456 - h, 208, 456)
-}
 
 /// The credits window: DLOG 600 (200 × 285, centred on the screen), PICT
 /// 4804 at its top left, PICT 4803 (136 wide) moving up through (34, 120)
@@ -84,8 +80,10 @@ const CREDITS_CLIP: (i32, i32, i32, i32) = (34, 120, 170, 270);
 pub struct Menu {
     /// The instructions are shown on the left.
     pub instructions: bool,
-    /// The button drawn pressed.
+    /// The button drawn pressed (an index into `buttons()`).
     pressed: Option<usize>,
+    /// The button the arrows chose (drawn lit); none for the mouse.
+    chosen: Option<usize>,
     /// A key took this button: the action after 10 ticks.
     key_press: Option<(usize, u32)>,
     /// The mouse went down on this button; how often it went in.
@@ -100,17 +98,14 @@ pub struct Menu {
     /// A game is kept (Continue), with snapshots (Timeline).
     pub kept: bool,
     pub snapshots: bool,
-    port: ouro_ui::menu::Menu,
+    /// The buttons' pictures, made when first drawn.
+    faces: std::cell::OnceCell<Faces>,
 }
 
 fn play(id: i16) -> SoundEvent {
     SoundEvent::Play { id, left: 0x55, right: 0x55, rate: RATE, channel: Channel::Effect, handle: 0 }
 }
 
-fn button_at(x: i32, y: i32, track: bool) -> Option<usize> {
-    let (r, db) = if track { (RIGHT, 0) } else { (RIGHT - 1, 1) };
-    BUTTONS.iter().position(|&(t, b)| (LEFT..r).contains(&x) && (t..b - db).contains(&y))
-}
 
 impl Default for Menu {
     fn default() -> Self {
@@ -123,6 +118,7 @@ impl Menu {
         Menu {
             instructions: false,
             pressed: None,
+            chosen: None,
             key_press: None,
             tracking: None,
             credits: None,
@@ -131,60 +127,67 @@ impl Menu {
             sounds: Vec::new(),
             kept: false,
             snapshots: false,
-            port: Default::default(),
+            faces: std::cell::OnceCell::new(),
         }
     }
 
-    fn items(&self) -> Vec<Item> {
-        let mut v = Vec::new();
-        if self.kept {
-            v.push(Item::Continue);
-        }
-        v.push(Item::Levels);
+    /// The buttons from the top: the original's six with the port's.
+    pub fn buttons(&self) -> Vec<Button> {
+        let mut v = vec![Button::NewGame, Button::Continue, Button::Levels];
         if self.kept && self.snapshots {
-            v.push(Item::Timeline);
+            v.push(Button::Timeline);
         }
+        v.extend([Button::Instructions, Button::Options, Button::Credits, Button::Quit]);
         v
     }
 
-    fn take(item: Item) -> Action {
-        match item {
-            Item::Continue => Action::Continue,
-            Item::Levels => Action::Levels,
-            Item::Timeline => Action::Timeline,
-        }
+    /// The buttons' tops: 31 px apart as in the original while they fit,
+    /// else closer, around the original's middle.
+    pub fn tops(&self) -> Vec<i32> {
+        let n = self.buttons().len() as i32;
+        let height = crate::buttons::HEIGHT as i32;
+        let step = STEP.min((PANEL.1 - PANEL.0 - height) / (n - 1).max(1));
+        let first = (CENTRE - ((n - 1) * step + height) / 2).max(PANEL.0);
+        (0..n).map(|k| first + k * step).collect()
     }
 
-    /// Whether the port's box shows (not under the instructions, the
-    /// credits or a message).
-    fn port_shown(&self) -> bool {
-        !self.instructions && self.credits.is_none() && self.message.is_none()
+    fn button_at(&self, x: i32, y: i32, track: bool) -> Option<usize> {
+        let (r, db) = if track { (RIGHT, 0) } else { (RIGHT - 1, 1) };
+        let height = crate::buttons::HEIGHT as i32;
+        self.tops().iter().position(|&t| (LEFT..r).contains(&x) && (t..t + height - db).contains(&y))
     }
 
-    /// Arrows and Return on the port's box.
+    /// The buttons can be taken (not under the credits or a message).
+    fn open(&self) -> bool {
+        self.credits.is_none() && self.message.is_none() && self.key_press.is_none() && self.tracking.is_none()
+    }
+
+    /// A button taken by key: drawn pressed for 10 ticks, then its action.
+    fn press_by_key(&mut self, k: usize) {
+        self.pressed = Some(k);
+        self.sounds.push(play(PRESS));
+        self.key_press = Some((k, 10));
+    }
+
+    /// Arrows choose a button, Return or Space takes it.
     pub fn arrow(&mut self, key: ouro_ui::Key) -> Option<Action> {
-        if !self.port_shown() || self.key_press.is_some() || self.tracking.is_some() {
+        if !self.open() {
             return None;
         }
-        let items = self.items();
-        let entries: Vec<_> = items.iter().map(|_| ouro_ui::menu::Entry::new("")).collect();
-        match self.port.key(key, &entries)? {
-            ouro_ui::menu::Choice::Take(k) => Some(Self::take(items[k])),
-            ouro_ui::menu::Choice::Back => None,
+        let n = self.buttons().len();
+        match key {
+            ouro_ui::Key::Up => self.chosen = Some(self.chosen.map_or(n - 1, |k| (k + n - 1) % n)),
+            ouro_ui::Key::Down => self.chosen = Some(self.chosen.map_or(0, |k| (k + 1) % n)),
+            ouro_ui::Key::Home => self.chosen = Some(0),
+            ouro_ui::Key::End => self.chosen = Some(n - 1),
+            ouro_ui::Key::Accept | ouro_ui::Key::Toggle => {
+                if let Some(k) = self.chosen {
+                    self.press_by_key(k);
+                }
+            }
+            _ => {}
         }
-    }
-
-    /// The mouse on the port's box: the row under it chosen; a click takes it.
-    fn port_mouse(&mut self, x: i32, y: i32, click: bool) -> Option<Action> {
-        if !self.port_shown() {
-            return None;
-        }
-        let items = self.items();
-        let entries: Vec<_> = items.iter().map(|_| ouro_ui::menu::Entry::new("")).collect();
-        match self.port.mouse(x, y, click, &entries, port_area(items.len()), false)? {
-            ouro_ui::menu::Choice::Take(k) => Some(Self::take(items[k])),
-            ouro_ui::menu::Choice::Back => None,
-        }
+        None
     }
 
     pub fn credits_open(&self) -> bool {
@@ -203,13 +206,14 @@ impl Menu {
             return None;
         }
         let button = match c {
-            'l' => return Some(Action::Levels),
-            'n' => 0,
-            'o' | 'r' => 1,
-            'i' => 2,
-            'p' => 3,
-            'c' => 4,
-            'q' => 5,
+            'n' => Button::NewGame,
+            'o' | 'r' => Button::Continue,
+            'l' => Button::Levels,
+            't' => Button::Timeline,
+            'i' => Button::Instructions,
+            'p' => Button::Options,
+            'c' => Button::Credits,
+            'q' => Button::Quit,
             'x' if self.x_wait == 0 => {
                 self.x_wait = 30;
                 self.sounds.push(play(MESSAGE_SOUND));
@@ -218,18 +222,16 @@ impl Menu {
             }
             _ => return None,
         };
-        self.pressed = Some(button);
-        self.sounds.push(play(PRESS));
-        self.key_press = Some((button, 10));
+        // (TIMELINE only when it is there)
+        if let Some(k) = self.buttons().iter().position(|&b| b == button) {
+            self.press_by_key(k);
+        }
         None
     }
 
     pub fn mouse_down(&mut self, x: i32, y: i32) -> Option<Action> {
         if self.message.take().is_some() {
             return None;
-        }
-        if let Some(a) = self.port_mouse(x, y, true) {
-            return Some(a);
         }
         if self.credits.is_some() {
             let (l, t) = CREDITS_AT;
@@ -238,8 +240,9 @@ impl Menu {
             }
             return None;
         }
+        self.chosen = None;
         if self.key_press.is_none()
-            && let Some(b) = button_at(x, y, false)
+            && let Some(b) = self.button_at(x, y, false)
         {
             self.tracking = Some((b, 1));
             self.pressed = Some(b);
@@ -249,11 +252,8 @@ impl Menu {
     }
 
     pub fn mouse_move(&mut self, x: i32, y: i32) {
-        if self.tracking.is_none() {
-            self.port_mouse(x, y, false);
-        }
         let Some((b, n)) = self.tracking else { return };
-        let inside = button_at(x, y, true) == Some(b);
+        let inside = self.button_at(x, y, true) == Some(b);
         if inside && self.pressed.is_none() {
             self.pressed = Some(b);
             self.sounds.push(play(PRESS));
@@ -272,24 +272,26 @@ impl Menu {
     pub fn mouse_up(&mut self, x: i32, y: i32) -> Option<Action> {
         let (b, _) = self.tracking.take()?;
         self.pressed = None;
-        (button_at(x, y, true) == Some(b)).then(|| self.press(b)).flatten()
+        (self.button_at(x, y, true) == Some(b)).then(|| self.press(b)).flatten()
     }
 
-    fn press(&mut self, button: usize) -> Option<Action> {
-        match button {
-            0 => Some(Action::NewGame),
-            1 => Some(Action::Continue),
-            2 => {
+    fn press(&mut self, k: usize) -> Option<Action> {
+        match self.buttons()[k] {
+            Button::NewGame => Some(Action::NewGame),
+            Button::Continue => Some(Action::Continue),
+            Button::Levels => Some(Action::Levels),
+            Button::Timeline => Some(Action::Timeline),
+            Button::Instructions => {
                 self.instructions = true;
                 None
             }
             // the port's options screen (the original: its preferences dialog)
-            3 => Some(Action::Options),
-            4 => {
+            Button::Options => Some(Action::Options),
+            Button::Credits => {
                 self.credits = Some(Credits { step: 0, wait: 0 });
                 None
             }
-            _ => Some(Action::Quit),
+            Button::Quit => Some(Action::Quit),
         }
     }
 
@@ -332,25 +334,16 @@ impl Menu {
                 c.draw_picture(p, 38, 41);
             }
         }
-        if let Some(b) = self.pressed
-            && let Some(p) = data.pictures.get(&(4901 + b as i16))
-        {
-            c.draw_picture(p, LEFT as usize, BUTTONS[b].0 as usize);
+        // the buttons laid out again over the panel's black
+        let faces = self.faces.get_or_init(|| Faces::new(data));
+        c.fill(LEFT, PANEL.0, RIGHT - LEFT, PANEL.1 - PANEL.0, BLACK);
+        for (k, (button, top)) in self.buttons().into_iter().zip(self.tops()).enumerate() {
+            let lit = self.pressed == Some(k) || (self.pressed.is_none() && self.chosen == Some(k));
+            if let Some(p) = faces.get(button, lit) {
+                c.draw_picture(p, LEFT as usize, top as usize);
+            }
         }
         let mut lines = Vec::new();
-        if self.port_shown() {
-            let look = crate::theme::Look { fonts };
-            let entries: Vec<_> = self
-                .items()
-                .iter()
-                .map(|i| ouro_ui::menu::Entry::new(match i {
-                    Item::Continue => "Continue",
-                    Item::Levels => "Levels",
-                    Item::Timeline => "Timeline",
-                }))
-                .collect();
-            lines.extend(self.port.draw(&look, &mut c, port_area(entries.len()), None, &entries));
-        }
         if let Some(cr) = &self.credits {
             draw_credits(&mut c, data, cr);
         }
@@ -458,9 +451,10 @@ mod tests {
         assert_eq!(m.sounds, [play(PRESS)]);
         let (c, _) = m.draw(&data, &fonts);
         dump(&c, "menu_new_pressed");
-        // the pressed button (PICT 4901) is drawn at (492, 44)
+        // the pressed button (PICT 4901) is drawn at the first button's place
         let p = &data.pictures[&4901];
-        assert_eq!(Some(c.pixels[(44 + 10) * 640 + 492 + 10]), p.get(10, 10));
+        let top = m.tops()[0] as usize;
+        assert_eq!(Some(c.pixels[(top + 10) * 640 + 492 + 10]), p.get(10, 10));
         for _ in 0..9 {
             assert_eq!(m.tick(&data), None);
         }
@@ -474,18 +468,21 @@ mod tests {
         let fonts = Fonts::load();
         let mut m = Menu::new();
         // instructions: pressed, out (released sound), back in, up on it
-        m.mouse_down(500, 110);
-        m.mouse_move(300, 110);
-        m.mouse_move(500, 110);
-        assert_eq!(m.mouse_up(500, 110), None);
+        let y = |m: &Menu, b: Button| m.tops()[m.buttons().iter().position(|&x| x == b).unwrap()] + 10;
+        let iy = y(&m, Button::Instructions);
+        m.mouse_down(500, iy);
+        m.mouse_move(300, iy);
+        m.mouse_move(500, iy);
+        assert_eq!(m.mouse_up(500, iy), None);
         assert_eq!(m.sounds, [play(PRESS), play(RELEASE), play(PRESS)]);
         assert!(m.instructions);
         dump(&m.draw(&data, &fonts).0, "menu_instructions");
         // quit, but released beside it: nothing
-        m.mouse_down(500, 210);
-        assert_eq!(m.mouse_up(480, 210), None);
-        m.mouse_down(500, 210);
-        assert_eq!(m.mouse_up(600, 225), Some(Action::Quit));
+        let qy = y(&m, Button::Quit);
+        m.mouse_down(500, qy);
+        assert_eq!(m.mouse_up(480, qy), None);
+        m.mouse_down(500, qy);
+        assert_eq!(m.mouse_up(600, qy + 15), Some(Action::Quit));
     }
 
     #[test]
@@ -510,25 +507,60 @@ mod tests {
         assert!(!m.credits_open());
     }
 
-    /// The port's box: Levels alone, Continue and Timeline with a kept game.
+    /// Run the ticks of a key press; the action.
+    fn after_press(m: &mut Menu, data: &GameData) -> Option<Action> {
+        (0..10).find_map(|_| m.tick(data))
+    }
+
+    /// The port's buttons among the original's: LEVELS always, TIMELINE
+    /// with a kept game's snapshots; the original's six where they were
+    /// without it (31 px apart from 44), closer with it; arrows choose,
+    /// Return takes.
     #[test]
-    fn the_port_box() {
+    fn the_port_buttons() {
         let Some(data) = pack() else { return };
         let fonts = Fonts::load();
         let mut m = Menu::new();
-        assert_eq!(m.arrow(ouro_ui::Key::Accept), Some(Action::Levels));
+        assert_eq!(m.buttons().len(), 7);
+        let tops = m.tops();
+        assert_eq!(tops.windows(2).map(|w| w[1] - w[0]).collect::<Vec<_>>(), [28; 6]);
+        assert_eq!(m.key('l'), None);
+        assert_eq!(after_press(&mut m, &data), Some(Action::Levels));
+        // no TIMELINE: T does nothing
+        m.key('t');
+        assert_eq!(after_press(&mut m, &data), None);
         m.kept = true;
         m.snapshots = true;
-        assert_eq!(m.arrow(ouro_ui::Key::Accept), Some(Action::Continue));
+        assert_eq!(m.buttons()[3], Button::Timeline);
+        let tops = m.tops();
+        assert!(tops[0] >= PANEL.0 && tops[7] + crate::buttons::HEIGHT as i32 <= PANEL.1, "{tops:?}");
+        assert_eq!(tops[1] - tops[0], 24);
+        m.key('t');
+        assert_eq!(after_press(&mut m, &data), Some(Action::Timeline));
+        // the arrows: Down from nothing chooses the first, Up wraps round
+        m.arrow(ouro_ui::Key::Down);
+        m.arrow(ouro_ui::Key::Down);
+        m.arrow(ouro_ui::Key::Down);
+        let (c, _) = m.draw(&data, &fonts);
+        dump(&c, "menu_buttons_levels_chosen");
+        m.arrow(ouro_ui::Key::Accept);
+        assert_eq!(after_press(&mut m, &data), Some(Action::Levels));
+        m.arrow(ouro_ui::Key::Home);
         m.arrow(ouro_ui::Key::Up);
-        assert_eq!(m.arrow(ouro_ui::Key::Accept), Some(Action::Timeline));
-        let (c, lines) = m.draw(&data, &fonts);
-        dump(&c, "menu_port_box");
-        let levels = lines.iter().find(|l| l.text == "Levels").unwrap();
-        assert_eq!(m.mouse_down(levels.x as i32 + 2, levels.baseline as i32 - 4), Some(Action::Levels));
-        // under the instructions the box is not there
-        m.instructions = true;
-        assert_eq!(m.arrow(ouro_ui::Key::Accept), None);
+        m.arrow(ouro_ui::Key::Accept);
+        assert_eq!(after_press(&mut m, &data), Some(Action::Quit));
+        // a click on LEVELS; the mouse forgets the arrows' choice
+        let ly = m.tops()[2] + 10;
+        m.mouse_down(520, ly);
+        assert_eq!(m.chosen, None);
+        assert_eq!(m.mouse_up(520, ly), Some(Action::Levels));
+        let (c, _) = m.draw(&data, &fonts);
+        dump(&c, "menu_buttons");
+        // the panel's corners stay as the original draws them
+        let p = &data.pictures[&130];
+        for (x, y) in [(600, 36), (600, 237)] {
+            assert_eq!(Some(c.pixels[y * 640 + x]), p.get(x, y));
+        }
     }
 
     #[test]
@@ -544,7 +576,8 @@ mod tests {
         dump(&c, "menu_message");
         m.key(' ');
         assert!(m.message.is_none());
-        assert_eq!(m.key('l'), Some(Action::Levels));
+        m.key('l');
+        assert_eq!(after_press(&mut m, &data), Some(Action::Levels));
         m.key('x');
         assert!(m.message.is_none(), "again only after 30 ticks");
     }

@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The main menu's Levels and Timeline are buttons in the original's panel, in its green
+  LCD letters, instead of a box at the bottom left; the arrow keys choose a button and
+  Return takes it. Continue Game plays on the kept game.
 - Esc in a game opens the pause menu instead of going straight to the main menu; Main Menu
   there leaves the game (kept for Continue) as Esc did before.
 

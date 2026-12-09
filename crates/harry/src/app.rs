@@ -9,7 +9,7 @@
 //! 1. Deaths, not game over: when comfort or favor run out the level
 //!    starts again - from the last copier save in it, else from its start
 //!    - after the original's `EndLevelEffect`; the panel counts the deaths.
-//! 3. The level selection (the main menu's box, or L) with the records
+//! 3. The level selection (the main menu's LEVELS, or L) with the records
 //!    (`records.json`): a run is from the level's start to its exit,
 //!    deaths included; its time counts the game's frames (30 a second).
 //!    The world's stories sit between the levels (`crate::story`).
@@ -18,8 +18,8 @@
 //!    (`continue.json`, the snapshots in `continue/`); the menu's
 //!    Continue plays on exactly there. The original's question before a
 //!    game is given up goes: nothing is lost.
-//! 5. Rewind: a snapshot every 5 seconds of play; Backspace (or Timeline in
-//!    the menu's box) shows them as a tree.
+//! 5. Rewind: a snapshot every 5 seconds of play; Backspace (or TIMELINE in
+//!    the main menu, Timeline in the pause menu) shows them as a tree.
 //! 6. A copier save is a snapshot too, marked in the timeline.
 
 use std::cell::RefCell;
@@ -90,7 +90,7 @@ pub enum After {
     /// The game, with this over it
     Game(Overlay),
     /// The main menu, perhaps with a page over it
-    Menu(menu::Menu, Option<MenuPage>),
+    Menu(Box<menu::Menu>, Option<MenuPage>),
 }
 
 /// The port's pages over the main menu.
@@ -261,7 +261,7 @@ impl<'a> App<'a> {
             let mut scenes = scenes::Scenes::new(app.start_screen(), true, Vec::new());
             // main: SetMusic(600), the menu
             scenes.then.push_back((app.menu_screen(&m), vec![scenes::Step::Music(600), scenes::Step::FadeIn(8)], false));
-            Screen::Scene { scenes, after: After::Menu(m, None) }
+            Screen::Scene { scenes, after: After::Menu(Box::new(m), None) }
         };
         app
     }
@@ -454,7 +454,7 @@ impl<'a> App<'a> {
         let in_game = matches!(self.screen, Screen::Game(_));
         let shown = if in_game { render::draw(self.data, &self.game) } else { self.compose().0 };
         let after = match std::mem::replace(&mut self.screen, Screen::Game(Overlay::None)) {
-            Screen::Menu { menu, page, .. } => After::Menu(menu, page),
+            Screen::Menu { menu, page, .. } => After::Menu(Box::new(menu), page),
             Screen::Game(o) => After::Game(o),
             Screen::Scene { .. } => unreachable!(),
         };
@@ -531,7 +531,7 @@ impl<'a> App<'a> {
         let mut then = vec![scenes::Step::FadeIn(8)];
         then.extend(scenes::menu_music());
         scenes.then.push_back((self.menu_screen(&m), then, false));
-        self.screen = Screen::Scene { scenes, after: After::Menu(m, None) };
+        self.screen = Screen::Scene { scenes, after: After::Menu(Box::new(m), None) };
         self.tick = now;
     }
 
@@ -828,7 +828,7 @@ impl<'a> App<'a> {
                 self.press_pending = false;
                 self.faded = sc.dark >= 256;
                 self.screen = match std::mem::replace(after, After::Game(Overlay::None)) {
-                    After::Menu(menu, page) => Screen::Menu { menu, options: None, page },
+                    After::Menu(menu, page) => Screen::Menu { menu: *menu, options: None, page },
                     After::Game(o) => Screen::Game(o),
                 };
                 self.next = now;
@@ -1387,6 +1387,8 @@ mod tests {
         d.run(Duration::from_secs(3));
         assert_eq!(d.app.describe(), "menu");
         d.press(Scancode::L, Mod::NOMOD);
+        // (the LEVELS button is drawn pressed for 10 ticks)
+        d.run(Duration::from_millis(200));
         assert_eq!(d.app.describe(), "menu+levels");
         d.press(Scancode::Escape, Mod::NOMOD);
         assert_eq!(d.app.describe(), "menu");
@@ -1449,6 +1451,8 @@ mod tests {
         d.run(Duration::from_secs(3));
         // the level selection: level 3
         d.press(Scancode::L, Mod::NOMOD);
+        // (the LEVELS button is drawn pressed for 10 ticks)
+        d.run(Duration::from_millis(200));
         d.press(Scancode::Down, Mod::NOMOD);
         d.press(Scancode::Down, Mod::NOMOD);
         d.press(Scancode::Return, Mod::NOMOD);
@@ -1482,7 +1486,7 @@ mod tests {
 
     /// The stories: in the level selection between the levels (locked
     /// until the level before is done), played on their own and back to
-    /// the selection; in the menu's box for the kept game's level.
+    /// the selection; in the pause menu for the level played.
     #[test]
     fn the_stories_play_from_the_level_selection_and_the_menu() {
         let Ok(data) = harry_data::pack::read(crate::BUNDLED) else { return };
@@ -1501,6 +1505,8 @@ mod tests {
         d.run(Duration::from_secs(3));
         // the selection opens on level 1, the beginning's story above it
         d.press(Scancode::L, Mod::NOMOD);
+        // (the LEVELS button is drawn pressed for 10 ticks)
+        d.run(Duration::from_millis(200));
         dump(&d, "levels_level1");
         d.press(Scancode::Up, Mod::NOMOD);
         dump(&d, "levels_story_beginning");

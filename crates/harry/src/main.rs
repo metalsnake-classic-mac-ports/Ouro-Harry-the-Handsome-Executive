@@ -27,6 +27,7 @@
 mod app;
 mod audio;
 mod balloon;
+mod buttons;
 mod menu;
 mod music;
 mod options;
