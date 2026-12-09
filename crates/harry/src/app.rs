@@ -1336,6 +1336,7 @@ mod tests {
         assert_eq!(d.app.describe(), "scene");
         d.run(Duration::from_millis(500));
         assert_eq!(d.app.describe(), "menu");
+        dump(&d, "menu");
         // Preferences: the options over the menu, closed with Escape
         d.press(Scancode::P, Mod::NOMOD);
         d.run(Duration::from_secs(1));

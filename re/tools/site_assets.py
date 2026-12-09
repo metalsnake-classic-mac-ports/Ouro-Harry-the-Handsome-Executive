@@ -2,17 +2,16 @@
 screens the game exports.
 
     for l in 1 2 7 9 11; do ouro-harry --screenshot shots/l$l.bmp $l 40; done
+    HARRY_SCENE_DUMP=$PWD/shots cargo test -p harry a_game_from_the_menu
     re/work/venv/bin/python3 -I re/tools/site_assets.py data/ouro-harry-data.zip shots docs/site
 
 Writes: logo.png (the logo from the game screen's panel, on its granite),
-granite.png (a tile of the panel's stone), menu.png (the main menu
-picture), things.png (the instructions' "things at ScumCo"), credits.png
-(the credits list), screen-*.png (the port's level screens, 640 x 480)
-and harry.png (Harry on his chair, the icon). Needs Pillow.
-
-Not made here: title.png, the original's title picture (Harry Titles' PICT
-128, which the pack does not carry) with its "Loading" bar painted over by
-hand.
+granite.png (a tile of the panel's stone), menu.png (the port's main
+menu, the test's dump `menu.bmp`), title.png (the loading screen with its
+bar half filled, the dump `start_up_loading.bmp`), things.png (the
+instructions' "things at ScumCo"), credits.png (the credits list),
+screen-*.png (the port's level screens, 640 x 480) and harry.png (Harry on
+his chair, the icon). Needs Pillow.
 """
 import io
 import os
@@ -36,7 +35,8 @@ def main():
     game = image("pictures/129.png")                  # the game screen: panel on the right
     game.crop((466, 14, 626, 88)).save(f"{out}/logo.png", optimize=True)
     game.crop((480, 170, 608, 298)).save(f"{out}/granite.png", optimize=True)
-    image("pictures/130.png").save(f"{out}/menu.png", optimize=True)
+    Image.open(f"{shots}/menu.bmp").convert("RGB").save(f"{out}/menu.png", optimize=True)
+    Image.open(f"{shots}/start_up_loading.bmp").convert("RGB").save(f"{out}/title.png", optimize=True)
     image("pictures/132.png").save(f"{out}/things.png", optimize=True)
     image("pictures/4803.png").save(f"{out}/credits.png", optimize=True)
     face = Image.open(io.BytesIO(z.read("faces/1110.png"))).convert("RGBA")
