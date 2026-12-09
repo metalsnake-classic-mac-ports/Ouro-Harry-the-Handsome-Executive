@@ -100,7 +100,7 @@ pub struct Menu {
     pub kept: bool,
     pub snapshots: bool,
     /// The buttons' pictures, made when first drawn.
-    faces: std::cell::OnceCell<Faces>,
+    faces: std::cell::OnceCell<Box<Faces>>,
 }
 
 fn play(id: i16) -> SoundEvent {
@@ -336,7 +336,7 @@ impl Menu {
             }
         }
         // the buttons laid out again over the panel's black
-        let faces = self.faces.get_or_init(|| Faces::new(data));
+        let faces = self.faces.get_or_init(|| Box::new(Faces::new(data)));
         c.fill(LEFT, PANEL.0, RIGHT - LEFT, PANEL.1 - PANEL.0, BLACK);
         for (k, (button, top)) in self.buttons().into_iter().zip(self.tops()).enumerate() {
             let lit = self.pressed == Some(k) || (self.pressed.is_none() && self.chosen == Some(k));

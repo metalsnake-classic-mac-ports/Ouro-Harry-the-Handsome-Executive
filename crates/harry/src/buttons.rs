@@ -229,69 +229,78 @@ fn letters(data: &GameData, clut: &[[u8; 3]; 256]) -> HashMap<char, Rgb> {
     found
 }
 
-/// The buttons' pictures: released and pressed.
+/// The buttons' pictures: released and pressed; and what sets new ones.
 pub struct Faces {
     released: HashMap<Button, Image>,
     pressed: HashMap<Button, Image>,
+    letters: HashMap<char, Rgb>,
+    /// NEW GAME's bullet (its columns before the letters)
+    bullet: Option<Rgb>,
+    nearest: std::cell::RefCell<HashMap<[u8; 3], u8>>,
 }
 
 impl Faces {
     pub fn new(data: &GameData) -> Faces {
         let clut = harry_data::clut8();
-        let mut faces = Faces { released: HashMap::new(), pressed: HashMap::new() };
-        let all = [
-            Button::NewGame,
-            Button::Continue,
-            Button::Levels,
-            Button::Timeline,
-            Button::Instructions,
-            Button::Options,
-            Button::Credits,
-            Button::Quit,
-        ];
-        for b in all.iter().filter_map(|b| b.original().map(|n| (b, n))) {
-            let (button, n) = b;
+        let mut faces = Faces {
+            released: HashMap::new(),
+            pressed: HashMap::new(),
+            letters: letters(data, &clut),
+            bullet: data.pictures.get(&4911).map(|p| Rgb::from_image(p, &clut).columns(0, TEXT_LEFT - 1)),
+            nearest: Default::default(),
+        };
+        for button in [Button::NewGame, Button::Continue, Button::Instructions, Button::Options, Button::Credits, Button::Quit] {
+            let Some(n) = button.original() else { continue };
             if let Some(p) = data.pictures.get(&(4911 + n as i16)) {
-                faces.released.insert(*button, p.clone());
+                faces.released.insert(button, p.clone());
             }
             if let Some(p) = data.pictures.get(&(4901 + n as i16)) {
-                faces.pressed.insert(*button, p.clone());
+                faces.pressed.insert(button, p.clone());
             }
         }
-        // the port's: the bullet of NEW GAME, then the letters
-        let Some(first) = data.pictures.get(&4911) else { return faces };
-        let first = Rgb::from_image(first, &clut);
-        let letters = letters(data, &clut);
-        let mut nearest = HashMap::new();
         for button in [Button::Levels, Button::Timeline] {
-            let mut out = Rgb::new(WIDTH, HEIGHT);
-            for y in 0..HEIGHT {
-                for x in 0..TEXT_LEFT - 1 {
-                    out.set(x, y, first.get(x, y));
-                }
-            }
-            let mut x = TEXT_LEFT;
-            for ch in button.label().chars() {
-                if ch == ' ' {
-                    x += SPACE;
-                    continue;
-                }
-                let Some(g) = letters.get(&ch) else { continue };
-                // the letter's left edge column lies on the gap before it
-                for gy in 0..g.height.min(HEIGHT) {
-                    for gx in 0..g.width {
-                        let ox = x + gx - 1;
-                        if ox < WIDTH {
-                            out.lighten(ox, gy, g.get(gx, gy));
-                        }
-                    }
-                }
-                x += g.width - 1;
-            }
-            faces.released.insert(button, out.to_image(&mut nearest));
-            faces.pressed.insert(button, out.glowing().to_image(&mut nearest));
+            let (released, pressed) = faces.word(button.label(), true);
+            faces.released.insert(button, released);
+            faces.pressed.insert(button, pressed);
         }
         faces
+    }
+
+    /// A button of the port's (`text` in capitals, of the letters the
+    /// original has and L and V), released and pressed; `bullet`: with the
+    /// red bullet before it, else the letters from the bullet's place on
+    /// (a heading).
+    pub fn word(&self, text: &str, bullet: bool) -> (Image, Image) {
+        let mut out = Rgb::new(WIDTH, HEIGHT);
+        let mut x = TEXT_LEFT;
+        if let (true, Some(b)) = (bullet, &self.bullet) {
+            for y in 0..HEIGHT.min(b.height) {
+                for bx in 0..b.width {
+                    out.set(bx, y, b.get(bx, y));
+                }
+            }
+        } else if !bullet {
+            x = 1;
+        }
+        for ch in text.chars() {
+            if ch == ' ' {
+                x += SPACE;
+                continue;
+            }
+            let Some(g) = self.letters.get(&ch) else { continue };
+            // the letter's left edge column lies on the gap before it
+            for gy in 0..g.height.min(HEIGHT) {
+                for gx in 0..g.width {
+                    let ox = x + gx - 1;
+                    if ox < WIDTH {
+                        out.lighten(ox, gy, g.get(gx, gy));
+                    }
+                }
+            }
+            x += g.width - 1;
+        }
+        let nearest = &mut self.nearest.borrow_mut();
+        (out.to_image(nearest), out.glowing().to_image(nearest))
     }
 
     pub fn get(&self, button: Button, pressed: bool) -> Option<&Image> {

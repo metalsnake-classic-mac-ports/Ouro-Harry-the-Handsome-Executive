@@ -2604,7 +2604,14 @@ Where the port deliberately differs from the original (the game logic in
   those unlocked; played over the game's screen with the scroll music,
   then the level's music and the menu again), Timeline and Options (they
   come back to it), Main Menu (the game kept, the main menu), Quit (kept,
-  the program ends). The original's Pause (Caps Lock, PICT 4921) stays as
+  the program ends). It looks like the main menu: PICT 130's button panel
+  with its metal plate and screws (x 450–628, y 8–280) in the middle of
+  the game area, which is darkened by half; PAUSED lit above LCD buttons
+  set like LEVELS (`crate::buttons`). "Story" cannot be set from the
+  original's letters (no Y, no F), so the stories are PROLOGUE (before
+  the level), EPILOGUE (after it) and ENDING (after the last). The
+  arrows or the mouse choose an entry (lit), Return, Space or a click
+  takes it. The original's Pause (Caps Lock, PICT 4921) stays as
   it was.
 - **Continue** (rule 4). Main Menu in the pause menu, ⌘Q or the close box
   keep the game (`continue.json`: the core's state and the port's counters,

@@ -105,7 +105,7 @@ pub enum MenuPage {
 pub enum Overlay {
     None,
     /// The pause menu (Escape); the game waits.
-    Pause(pause::Pause),
+    Pause(Box<pause::Pause>),
     /// The options (Command-I, or from the pause menu).
     Options(options::Screen),
     /// The snapshots (Backspace); the game waits.
@@ -165,9 +165,11 @@ pub struct App<'a> {
     frames: u64,
     /// A game is under way (kept when it is left).
     in_game: bool,
+    /// The LCD buttons' pictures (the pause menu's).
+    faces: std::cell::OnceCell<crate::buttons::Faces>,
     /// The pause menu under the timeline or the options opened from it
     /// (they go back to it).
-    pause_under: Option<pause::Pause>,
+    pause_under: Option<Box<pause::Pause>>,
     /// A key or mouse button pressed since the sequence's last tick (an
     /// event can come between ticks; it waits for the next).
     press_pending: bool,
@@ -250,6 +252,7 @@ impl<'a> App<'a> {
             frames: 0,
             in_game: direct,
             pause_under: None,
+            faces: std::cell::OnceCell::new(),
             press_pending: false,
             previews: RefCell::new(HashMap::new()),
         };
@@ -284,9 +287,10 @@ impl<'a> App<'a> {
     }
 
     /// The pause menu for the level played: its stories that are unlocked.
-    fn pause_menu(&self) -> pause::Pause {
+    fn pause_menu(&self) -> Box<pause::Pause> {
         let stories: Vec<Story> = story::of_level(self.data, self.level).into_iter().filter(|&s| self.story_unlocked(s)).collect();
-        pause::Pause::new(&stories)
+        let faces = self.faces.get_or_init(|| crate::buttons::Faces::new(self.data));
+        Box::new(pause::Pause::new(&stories, faces))
     }
 
     /// The timeline or the options over the game closed: the pause menu
@@ -1131,7 +1135,7 @@ impl<'a> App<'a> {
                     render::draw_map(&mut c, data, &self.game);
                 }
                 if let Overlay::Pause(p) = overlay {
-                    l.extend(p.draw(&theme::Look { fonts }, &mut c));
+                    p.draw(data, &mut c);
                 }
                 (c, l, dark)
             }
@@ -1591,8 +1595,6 @@ mod tests {
             items,
             [pause::Action::Resume, pause::Action::Story(Story::After(2)), pause::Action::Timeline, pause::Action::Options, pause::Action::MainMenu, pause::Action::Quit]
         );
-        let (_, lines, _) = d.app.compose();
-        assert!(lines.iter().any(|l| l.text == "Story: After Level 3"));
         // the story plays, then the pause menu again, on it, over level 3
         d.press(Scancode::Down, Mod::NOMOD);
         d.press(Scancode::Return, Mod::NOMOD);
