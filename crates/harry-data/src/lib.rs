@@ -154,7 +154,7 @@ pub const PICTURES: [i16; 20] =
 
 /// The start-up pictures (`Harry Titles`): 131 the Ambrosia logo (259 ×
 /// 342, centred on black), 128 the loading screen (640 × 480, its
-/// progress bar at (205, 423), 228 wide). Packs made before 0.2.2 lack
+/// progress bar at (205, 423), 228 wide). Packs made before 0.3.0 lack
 /// them; the game then starts without the start-up screens.
 pub const START_PICTURES: [i16; 2] = [131, 128];
 

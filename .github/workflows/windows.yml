@@ -18,7 +18,7 @@ permissions: {}
 env:
   # the ouro-framework version this game version is built with (as in the
   # Homebrew formula); raise it together with the game's release
-  FRAMEWORK_REF: v0.1.0
+  FRAMEWORK_REF: v0.2.0
   CRATE: harry
   BINARY: ouro-harry
 

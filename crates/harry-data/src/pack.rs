@@ -235,7 +235,7 @@ pub fn read(bytes: &[u8]) -> Result<GameData> {
     for id in crate::PICTURES {
         pictures.insert(id, png_image(&get(&format!("pictures/{id}.png"))?, &colours)?);
     }
-    // optional: packs before 0.2.2 have no start-up pictures
+    // optional: packs before 0.3.0 have no start-up pictures
     for id in crate::START_PICTURES {
         if let Ok(png) = get(&format!("pictures/{id}.png")) {
             pictures.insert(id, png_image(&png, &colours)?);
