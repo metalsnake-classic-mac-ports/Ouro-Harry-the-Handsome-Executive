@@ -9,9 +9,7 @@
 //! The port adds a box at the bottom left (the Ouro ports' rules 3-5,
 //! ouro-ui's menu in Harry's look): Continue (a game kept when the program
 //! or the game was left), Levels (the level selection), Timeline (the
-//! kept game's snapshots), and the stories of the kept game's level
-//! (`crate::story`: before and after it, once unlocked); arrows and
-//! Return, a click, or L for Levels.
+//! kept game's snapshots); arrows and Return, a click, or L for Levels.
 //! The CONTINUE GAME button plays on the kept game too.
 //!
 //! Also the boxes the port shows instead of the original's message
@@ -21,7 +19,6 @@ use harry_core::sound::{Channel, RATE, SoundEvent};
 use harry_data::GameData;
 
 use crate::render::Canvas;
-use crate::story::Story;
 use crate::text::{Face, Fonts, Line};
 
 const BLACK: u8 = 255;
@@ -56,8 +53,6 @@ pub enum Action {
     Levels,
     /// The kept game's snapshots
     Timeline,
-    /// A story of the kept game's level, played on its own
-    Story(Story),
 }
 
 /// The rows of the port's box.
@@ -66,7 +61,6 @@ enum Item {
     Continue,
     Levels,
     Timeline,
-    Story(Story),
 }
 
 /// The port's box: at the bottom left, over the chair's labels.
@@ -106,9 +100,6 @@ pub struct Menu {
     /// A game is kept (Continue), with snapshots (Timeline).
     pub kept: bool,
     pub snapshots: bool,
-    /// The kept game's level's stories that may be played (shown with a
-    /// kept game).
-    pub stories: Vec<Story>,
     port: ouro_ui::menu::Menu,
 }
 
@@ -140,7 +131,6 @@ impl Menu {
             sounds: Vec::new(),
             kept: false,
             snapshots: false,
-            stories: Vec::new(),
             port: Default::default(),
         }
     }
@@ -154,9 +144,6 @@ impl Menu {
         if self.kept && self.snapshots {
             v.push(Item::Timeline);
         }
-        if self.kept {
-            v.extend(self.stories.iter().map(|&s| Item::Story(s)));
-        }
         v
     }
 
@@ -165,7 +152,6 @@ impl Menu {
             Item::Continue => Action::Continue,
             Item::Levels => Action::Levels,
             Item::Timeline => Action::Timeline,
-            Item::Story(s) => Action::Story(s),
         }
     }
 
@@ -357,12 +343,11 @@ impl Menu {
             let entries: Vec<_> = self
                 .items()
                 .iter()
-                .map(|i| match i {
-                    Item::Continue => ouro_ui::menu::Entry::new("Continue"),
-                    Item::Levels => ouro_ui::menu::Entry::new("Levels"),
-                    Item::Timeline => ouro_ui::menu::Entry::new("Timeline"),
-                    Item::Story(s) => ouro_ui::menu::Entry::new(crate::story::title(*s)),
-                })
+                .map(|i| ouro_ui::menu::Entry::new(match i {
+                    Item::Continue => "Continue",
+                    Item::Levels => "Levels",
+                    Item::Timeline => "Timeline",
+                }))
                 .collect();
             lines.extend(self.port.draw(&look, &mut c, port_area(entries.len()), None, &entries));
         }

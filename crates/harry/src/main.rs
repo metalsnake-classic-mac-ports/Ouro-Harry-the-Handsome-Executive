@@ -30,6 +30,7 @@ mod balloon;
 mod menu;
 mod music;
 mod options;
+mod pause;
 mod render;
 mod scenes;
 mod script;

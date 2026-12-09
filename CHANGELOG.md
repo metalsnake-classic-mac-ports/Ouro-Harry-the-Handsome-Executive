@@ -12,8 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The level selection lists the story pictures between the levels (The Beginning, after
   levels 3, 5, 6, 7, 10 and 11, before level 11, after 14, The End); a story opens once the
   level before it is done and plays on its own, then the selection comes back.
-- After Esc in a game the menu's box offers the stories of the level you left, before and
-  after it (once unlocked).
+- A pause menu over the game: Resume, the stories of the level (before and after it, once
+  unlocked), Timeline, Options, Main Menu, Quit. The timeline, the options and a story come
+  back to it.
+
+### Changed
+
+- Esc in a game opens the pause menu instead of going straight to the main menu; Main Menu
+  there leaves the game (kept for Continue) as Esc did before.
 
 ### Fixed
 

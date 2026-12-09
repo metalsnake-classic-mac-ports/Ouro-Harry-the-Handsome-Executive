@@ -2585,13 +2585,17 @@ Where the port deliberately differs from the original (the game logic in
   as between levels (with the world's scroll music, a key ends it) over
   the game's screen, then the selection comes back. Its preview is the top
   of its picture.
-- **The level's stories in the menu** (asked for 2026-12-09). After
-  Escape in a game the main menu's box offers the kept game's level's
-  stories (before and after it, those unlocked); played, the menu comes
-  back and Continue plays on. The level comes from the game left in this
-  session, else from `continue.json`.
-- **Continue** (rule 4). Escape in the game, ⌘Q or the close box keep the
-  game (`continue.json`: the core's state and the port's counters,
+- **Pause menu** (asked for 2026-12-09; `crates/harry/src/pause.rs`).
+  The original's Escape asks whether to give up the game
+  (`CheckGameLoopKeys`); the port's opens a menu over the game, which
+  waits: Resume (Escape again), the level's stories (before and after it,
+  those unlocked; played over the game's screen with the scroll music,
+  then the level's music and the menu again), Timeline and Options (they
+  come back to it), Main Menu (the game kept, the main menu), Quit (kept,
+  the program ends). The original's Pause (Caps Lock, PICT 4921) stays as
+  it was.
+- **Continue** (rule 4). Main Menu in the pause menu, ⌘Q or the close box
+  keep the game (`continue.json`: the core's state and the port's counters,
   format 1); Continue in the menu's box plays on exactly there, with the
   level's music. The original's question before a game is given up is
   gone: nothing is lost. Winning forgets the kept game.

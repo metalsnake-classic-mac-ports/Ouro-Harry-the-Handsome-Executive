@@ -12,9 +12,9 @@
 //! 3. The level selection (the main menu's box, or L) with the records
 //!    (`records.json`): a run is from the level's start to its exit,
 //!    deaths included; its time counts the game's frames (30 a second).
-//!    The world's stories sit between the levels (`crate::story`), and the
-//!    menu's box offers those of the kept game's level.
-//! 4. Continue: Escape in the game or quitting keeps the game
+//!    The world's stories sit between the levels (`crate::story`).
+//! 4. Continue: leaving the game (the pause menu that Escape opens:
+//!    `crate::pause`) or quitting keeps the game
 //!    (`continue.json`, the snapshots in `continue/`); the menu's
 //!    Continue plays on exactly there. The original's question before a
 //!    game is given up goes: nothing is lost.
@@ -41,7 +41,7 @@ use sdl3::keyboard::{Keycode, Mod, Scancode};
 use sdl3::sys::keycode::SDL_KMOD_NONE;
 
 use crate::story::{Entry, Story};
-use crate::{FRAME, ScoreShown, TICK, audio, balloon, key_name, mac_code, mac_seconds, menu, options, picture, render, scenes, story, text, theme};
+use crate::{FRAME, ScoreShown, TICK, audio, balloon, key_name, mac_code, mac_seconds, menu, options, pause, picture, render, scenes, story, text, theme};
 
 /// The game's frames a second; a snapshot every 5 seconds, an hour of them
 /// kept whole.
@@ -77,13 +77,20 @@ pub struct Input {
 
 /// What shows.
 pub enum Screen {
-    /// A sequence between frames (fades, pictures); the main menu (with a
-    /// page over it) after it, else the game.
-    Scene { scenes: scenes::Scenes, then_menu: Option<(menu::Menu, Option<MenuPage>)> },
+    /// A sequence between frames (fades, pictures), then what it leads to.
+    Scene { scenes: scenes::Scenes, after: After },
     /// The main menu, perhaps with the options or a page over it.
     Menu { menu: menu::Menu, options: Option<options::Screen>, page: Option<MenuPage> },
     /// The game; it waits while something is over it.
     Game(Overlay),
+}
+
+/// What shows after a sequence.
+pub enum After {
+    /// The game, with this over it
+    Game(Overlay),
+    /// The main menu, perhaps with a page over it
+    Menu(menu::Menu, Option<MenuPage>),
 }
 
 /// The port's pages over the main menu.
@@ -97,7 +104,9 @@ pub enum MenuPage {
 /// before).
 pub enum Overlay {
     None,
-    /// The options (Command-I).
+    /// The pause menu (Escape); the game waits.
+    Pause(pause::Pause),
+    /// The options (Command-I, or from the pause menu).
     Options(options::Screen),
     /// The snapshots (Backspace); the game waits.
     Timeline(ouro_ui::timeline::Timeline),
@@ -156,8 +165,9 @@ pub struct App<'a> {
     frames: u64,
     /// A game is under way (kept when it is left).
     in_game: bool,
-    /// The level of the game kept in this session.
-    kept_level: Option<usize>,
+    /// The pause menu under the timeline or the options opened from it
+    /// (they go back to it).
+    pause_under: Option<pause::Pause>,
     /// A key or mouse button pressed since the sequence's last tick (an
     /// event can come between ticks; it waits for the next).
     press_pending: bool,
@@ -239,19 +249,19 @@ impl<'a> App<'a> {
             run_deaths: 0,
             frames: 0,
             in_game: direct,
-            kept_level: None,
+            pause_under: None,
             press_pending: false,
             previews: RefCell::new(HashMap::new()),
         };
         app.screen = if direct {
             let scenes = scenes::Scenes::new(app.start_screen(), true, scenes::game_start(&app.game.level, true, &data.world));
-            Screen::Scene { scenes, then_menu: None }
+            Screen::Scene { scenes, after: After::Game(Overlay::None) }
         } else {
             let m = app.new_menu();
             let mut scenes = scenes::Scenes::new(app.start_screen(), true, Vec::new());
             // main: SetMusic(600), the menu
             scenes.then.push_back((app.menu_screen(&m), vec![scenes::Step::Music(600), scenes::Step::FadeIn(8)], false));
-            Screen::Scene { scenes, then_menu: Some((m, None)) }
+            Screen::Scene { scenes, after: After::Menu(m, None) }
         };
         app
     }
@@ -264,33 +274,26 @@ impl<'a> App<'a> {
         self.folder.as_ref().map(|d| d.join("continue"))
     }
 
-    /// The main menu, its box offering Continue, Timeline and the level's
-    /// stories when a game is kept.
+    /// The main menu, its box offering Continue and Timeline when a game is
+    /// kept.
     fn new_menu(&self) -> menu::Menu {
         let mut m = menu::Menu::new();
         m.kept = self.continue_file().is_some_and(|p| p.exists());
         m.snapshots = self.snapshots_folder().is_some_and(|d| d.join("index.json").exists());
-        if m.kept
-            && let Some(level) = self.kept_level()
-        {
-            m.stories = story::of_level(self.data, level).into_iter().filter(|&s| self.story_unlocked(s)).collect();
-        }
         m
     }
 
-    /// The kept game's level (0-based): the one played when the game was
-    /// left in this session, else the one in Continue's file.
-    fn kept_level(&self) -> Option<usize> {
-        if self.kept_level.is_some() {
-            return self.kept_level;
-        }
-        /// Only the level of Continue's state.
-        #[derive(Deserialize)]
-        struct Level {
-            level: usize,
-        }
-        let file = self.continue_file()?;
-        file.exists().then(|| ouro_play::saved::load::<Level>(&file, ouro_play::saved::only(FORMAT)).map(|l| l.level)).flatten()
+    /// The pause menu for the level played: its stories that are unlocked.
+    fn pause_menu(&self) -> pause::Pause {
+        let stories: Vec<Story> = story::of_level(self.data, self.level).into_iter().filter(|&s| self.story_unlocked(s)).collect();
+        pause::Pause::new(&stories)
+    }
+
+    /// The timeline or the options over the game closed: the pause menu
+    /// again if they were opened from it, else the game goes on.
+    fn close_overlay(&mut self, now: Instant) {
+        self.screen = Screen::Game(self.pause_under.take().map_or(Overlay::None, Overlay::Pause));
+        self.next = now;
     }
 
     fn story_unlocked(&self, s: Story) -> bool {
@@ -330,7 +333,6 @@ impl<'a> App<'a> {
         if !self.in_game {
             return;
         }
-        self.kept_level = Some(self.level);
         let (Some(file), Some(dir)) = (self.continue_file(), self.snapshots_folder()) else { return };
         if let Err(e) = ouro_play::saved::save(&file, FORMAT, &self.snap()) {
             eprintln!("{}: {e}", file.display());
@@ -343,7 +345,6 @@ impl<'a> App<'a> {
     /// The kept game is done with (won).
     fn forget(&mut self) {
         self.in_game = false;
-        self.kept_level = None;
         if let Some(f) = self.continue_file() {
             let _ = std::fs::remove_file(f);
         }
@@ -378,12 +379,13 @@ impl<'a> App<'a> {
     /// From the game as it is (Continue, rewind): its music, a fade in.
     fn resume(&mut self, now: Instant) {
         let scenes = scenes::Scenes::new(render::draw(self.data, &self.game), self.faded, scenes::resume(&self.game.level));
-        self.screen = Screen::Scene { scenes, then_menu: None };
+        self.screen = Screen::Scene { scenes, after: After::Game(Overlay::None) };
         self.tick = now;
     }
 
     /// Play on from snapshot `k`.
     fn rewind_to(&mut self, k: usize, now: Instant) {
+        self.pause_under = None;
         if let Some(s) = self.rewind.restore(k) {
             self.apply(s);
             self.resume(now);
@@ -437,35 +439,42 @@ impl<'a> App<'a> {
         MenuPage::Levels(l)
     }
 
-    /// A story played on its own (from the level selection or the menu's
-    /// box, if unlocked): the screen shown fades out, the story plays over
-    /// the game's screen, then the menu again with `page` over it.
-    fn play_story(&mut self, s: Story, page: Option<MenuPage>, now: Instant) {
-        if !self.story_unlocked(s) {
+    /// A story played on its own (from the level selection or the pause
+    /// menu, if unlocked): the screen shown fades out, the story plays over
+    /// the game's screen, then the screen shown comes back (the menu with
+    /// its music, or the pause menu over the game with the level's music).
+    fn play_story(&mut self, s: Story, now: Instant) {
+        // a locked one: nothing (the lines under its preview say why)
+        if !self.story_unlocked(s) || matches!(self.screen, Screen::Scene { .. }) {
             return;
         }
-        let shown = self.compose().0;
-        let mut scenes = scenes::Scenes::new(shown, self.faded, vec![scenes::Step::FadeOut(8)]);
-        // the menu's page shows no panel texts
-        scenes.texts = false;
+        // the picture the story fades out from and comes back to: the
+        // menu's page as it shows, or the game with its panel's texts (the
+        // pause menu's box goes at once)
+        let in_game = matches!(self.screen, Screen::Game(_));
+        let shown = if in_game { render::draw(self.data, &self.game) } else { self.compose().0 };
+        let after = match std::mem::replace(&mut self.screen, Screen::Game(Overlay::None)) {
+            Screen::Menu { menu, page, .. } => After::Menu(menu, page),
+            Screen::Game(o) => After::Game(o),
+            Screen::Scene { .. } => unreachable!(),
+        };
+        let mut scenes = scenes::Scenes::new(shown.clone(), self.faded, vec![scenes::Step::FadeOut(8)]);
+        scenes.texts = in_game;
         let mut backdrop = render::draw(self.data, &self.game);
         backdrop.fill(16, 16, 448, 448, 255);
         let mut steps = vec![scenes::Step::FadeIn(8)];
         steps.extend(story::steps(self.data, s));
         steps.push(scenes::Step::FadeOut(8));
         scenes.then.push_back((backdrop, steps, true));
-        let m = self.new_menu();
-        let mut back = vec![scenes::Step::FadeIn(8)];
-        back.extend(scenes::menu_music());
-        // the menu's own picture, or the page that was open
-        let menu_picture = {
-            let keep = std::mem::replace(&mut self.screen, Screen::Menu { menu: m, options: None, page });
-            let picture = self.compose().0;
-            let Screen::Menu { menu: m, page, .. } = std::mem::replace(&mut self.screen, keep) else { unreachable!() };
-            scenes.then.push_back((picture, back, false));
-            (m, page)
+        let back = if in_game {
+            scenes::resume(&self.game.level)
+        } else {
+            let mut back = vec![scenes::Step::FadeIn(8)];
+            back.extend(scenes::menu_music());
+            back
         };
-        self.screen = Screen::Scene { scenes, then_menu: Some(menu_picture) };
+        scenes.then.push_back((shown, back, in_game));
+        self.screen = Screen::Scene { scenes, after };
         self.tick = now;
     }
 
@@ -491,7 +500,7 @@ impl<'a> App<'a> {
             eprintln!("level {current}: not ported yet: {missing:?}");
         }
         let scenes = scenes::Scenes::new(screen, self.faded, scenes::after_death(&self.game.level, &self.data.world));
-        self.screen = Screen::Scene { scenes, then_menu: None };
+        self.screen = Screen::Scene { scenes, after: After::Game(Overlay::None) };
         self.tick = now;
     }
 
@@ -509,7 +518,7 @@ impl<'a> App<'a> {
     /// The game's start (with the story when `intro`), then the game.
     fn show_game_start(&mut self, intro: bool, now: Instant) {
         let scenes = scenes::Scenes::new(self.start_screen(), self.faded, scenes::game_start(&self.game.level, intro, &self.data.world));
-        self.screen = Screen::Scene { scenes, then_menu: None };
+        self.screen = Screen::Scene { scenes, after: After::Game(Overlay::None) };
         self.tick = now;
     }
 
@@ -522,7 +531,7 @@ impl<'a> App<'a> {
         let mut then = vec![scenes::Step::FadeIn(8)];
         then.extend(scenes::menu_music());
         scenes.then.push_back((self.menu_screen(&m), then, false));
-        self.screen = Screen::Scene { scenes, then_menu: Some((m, None)) };
+        self.screen = Screen::Scene { scenes, after: After::Menu(m, None) };
         self.tick = now;
     }
 
@@ -544,7 +553,7 @@ impl<'a> App<'a> {
     fn close_options(&mut self) {
         match &mut self.screen {
             Screen::Menu { options, .. } => *options = None,
-            Screen::Game(o @ Overlay::Options(_)) => *o = Overlay::None,
+            Screen::Game(Overlay::Options(_)) => self.screen = Screen::Game(self.pause_under.take().map_or(Overlay::None, Overlay::Pause)),
             _ => {}
         }
     }
@@ -569,8 +578,12 @@ impl<'a> App<'a> {
         let mut pressed = false;
         let mut action: Option<menu::Action> = None;
         let mut opt_event: Option<options::Event> = None;
-        // the game left (Escape): kept, the main menu
+        // the game left (the pause menu's Main Menu): kept, the main menu
         let mut leave = false;
+        // what the pause menu asks for
+        let mut pause_action: Option<pause::Action> = None;
+        // the timeline over the game closed
+        let mut overlay_closed = false;
         // play on from this snapshot
         let mut rewind: Option<usize> = None;
         // the level selection's rows: the levels and the stories
@@ -607,6 +620,7 @@ impl<'a> App<'a> {
                                 }
                             }
                             Screen::Menu { menu, .. } => action = action.or(menu.mouse_down(x, y)),
+                            Screen::Game(Overlay::Pause(p)) => pause_action = pause_action.or(p.mouse(x, y, true)),
                             _ => {}
                         }
                     }
@@ -626,6 +640,9 @@ impl<'a> App<'a> {
                                 t.mouse(x, y, false, &tree, SCREEN);
                             }
                             Screen::Menu { menu, .. } => menu.mouse_move(x, y),
+                            Screen::Game(Overlay::Pause(p)) => {
+                                p.mouse(x, y, false);
+                            }
                             _ => {}
                         }
                     }
@@ -673,14 +690,19 @@ impl<'a> App<'a> {
                             let Overlay::Timeline(t) = o else { continue };
                             match t.key(k, &tree) {
                                 Some(ouro_ui::timeline::Choice::Play(n)) => rewind = Some(n),
-                                Some(ouro_ui::timeline::Choice::Back) => {
-                                    *o = Overlay::None;
-                                    self.next = now;
-                                }
+                                Some(ouro_ui::timeline::Choice::Back) => overlay_closed = true,
                                 None => {}
                             }
                         }
                         _ => {}
+                    }
+                }
+                // the pause menu: arrows, Return; Escape resumes
+                Event::KeyDown { scancode: Some(sc), .. } if matches!(self.screen, Screen::Game(Overlay::Pause(_))) && sc != self.settings.fullscreen_key => {
+                    if let Some(k) = theme::ui_key(sc)
+                        && let Screen::Game(Overlay::Pause(p)) = &mut self.screen
+                    {
+                        pause_action = pause_action.or(p.key(k));
                     }
                 }
                 Event::KeyDown { scancode: Some(sc), repeat: false, .. }
@@ -713,8 +735,8 @@ impl<'a> App<'a> {
                     match sc {
                         _ if scene && sc != self.settings.fullscreen_key => pressed = true,
                         // CheckGameLoopKeys: Escape asks before the game is given
-                        // up; the port keeps it instead (rule 4)
-                        Scancode::Escape if in_game => leave = true,
+                        // up; the port opens its pause menu instead
+                        Scancode::Escape if in_game => self.screen = Screen::Game(Overlay::Pause(self.pause_menu())),
                         // the timeline (rule 5); the game waits
                         Scancode::Backspace if in_game => {
                             let mut view = ouro_ui::timeline::Timeline::default();
@@ -745,13 +767,38 @@ impl<'a> App<'a> {
             Some(&Entry::Level(n)) => jump = Some(n),
             // a story: played, then back to the selection as it was
             // (a locked one: nothing, the lines under its preview say why)
-            Some(&Entry::Story(s)) if self.story_unlocked(s) => {
-                if let Screen::Menu { page, .. } = &mut self.screen {
-                    let page = page.take();
-                    self.play_story(s, page, now);
+            Some(&Entry::Story(s)) => self.play_story(s, now),
+            None => {}
+        }
+        if overlay_closed {
+            self.close_overlay(now);
+        }
+        match pause_action {
+            Some(pause::Action::Resume) => {
+                self.screen = Screen::Game(Overlay::None);
+                self.next = now;
+            }
+            Some(pause::Action::Story(s)) => self.play_story(s, now),
+            // the timeline and the options go back to the pause menu
+            Some(pause::Action::Timeline) => {
+                let mut view = ouro_ui::timeline::Timeline::default();
+                view.open(&self.rewind.tree(), self.rewind.current());
+                if let Screen::Game(Overlay::Pause(p)) = std::mem::replace(&mut self.screen, Screen::Game(Overlay::Timeline(view))) {
+                    self.pause_under = Some(p);
                 }
             }
-            Some(&Entry::Story(_)) => {}
+            Some(pause::Action::Options) => {
+                let o = options::Screen::new(self.settings.clone());
+                if let Screen::Game(Overlay::Pause(p)) = std::mem::replace(&mut self.screen, Screen::Game(Overlay::Options(o))) {
+                    self.pause_under = Some(p);
+                }
+            }
+            // rule 4: the game kept, the main menu
+            Some(pause::Action::MainMenu) => leave = true,
+            Some(pause::Action::Quit) => {
+                self.keep();
+                return false;
+            }
             None => {}
         }
         if let Some(n) = jump {
@@ -763,7 +810,7 @@ impl<'a> App<'a> {
         if let Some(k) = rewind {
             self.rewind_to(k, now);
         }
-        if let Screen::Scene { scenes: sc, then_menu } = &mut self.screen {
+        if let Screen::Scene { scenes: sc, after } = &mut self.screen {
             sc.music_faded = self.music_faded;
             self.press_pending |= pressed;
             while self.tick <= now && !sc.done() {
@@ -780,9 +827,9 @@ impl<'a> App<'a> {
             if sc.done() {
                 self.press_pending = false;
                 self.faded = sc.dark >= 256;
-                self.screen = match then_menu.take() {
-                    Some((menu, page)) => Screen::Menu { menu, options: None, page },
-                    None => Screen::Game(Overlay::None),
+                self.screen = match std::mem::replace(after, After::Game(Overlay::None)) {
+                    After::Menu(menu, page) => Screen::Menu { menu, options: None, page },
+                    After::Game(o) => Screen::Game(o),
                 };
                 self.next = now;
             }
@@ -824,8 +871,6 @@ impl<'a> App<'a> {
                     *page = Some(l);
                 }
             }
-            // a story of the kept game's level (the menu's box)
-            Some(menu::Action::Story(s)) => self.play_story(s, None, now),
             Some(menu::Action::Timeline) => {
                 self.load_snapshots();
                 let mut view = ouro_ui::timeline::Timeline::default();
@@ -965,7 +1010,7 @@ impl<'a> App<'a> {
                             eprintln!("level {}: not ported yet: {missing:?}", self.level + 1);
                         }
                         let scenes = scenes::Scenes::new(screen, self.faded, scenes::up_level(&old, &self.game.level, &data.world));
-                        self.screen = Screen::Scene { scenes, then_menu: None };
+                        self.screen = Screen::Scene { scenes, after: After::Game(Overlay::None) };
                         self.tick = now;
                     }
                     // after Win the main menu; the game is over
@@ -1084,6 +1129,9 @@ impl<'a> App<'a> {
                 if let Overlay::Map(_) = overlay {
                     render::draw_map(&mut c, data, &self.game);
                 }
+                if let Overlay::Pause(p) = overlay {
+                    l.extend(p.draw(&theme::Look { fonts }, &mut c));
+                }
                 (c, l, dark)
             }
         }
@@ -1147,6 +1195,7 @@ impl<'a> App<'a> {
                 let paused = if self.paused { "+paused" } else { "" };
                 match o {
                     Overlay::None => format!("game{paused}"),
+                    Overlay::Pause(_) => format!("game+pause{paused}"),
                     Overlay::Options(_) => format!("game+options{paused}"),
                     Overlay::Timeline(_) => format!("game+timeline{paused}"),
                     Overlay::Map(_) => format!("game{paused}+map"),
@@ -1319,9 +1368,21 @@ mod tests {
         assert_eq!(d.app.game.counter.current, 2);
         d.until_game(Duration::from_secs(60));
 
-        // Escape: the game is left (kept for Continue), back to the menu;
-        // L the level selection, Escape back
+        // Escape: the pause menu, the game waits; Escape again plays on
         d.press(Scancode::Escape, Mod::NOMOD);
+        assert_eq!(d.app.describe(), "game+pause");
+        let f = frames(&d);
+        d.run(Duration::from_millis(500));
+        assert_eq!(frames(&d), f, "the game waits");
+        d.press(Scancode::Escape, Mod::NOMOD);
+        d.run(Duration::from_millis(100));
+        assert_eq!(d.app.describe(), "game");
+        // its Main Menu: the game is left (kept for Continue), back to the
+        // menu; L the level selection, Escape back
+        d.press(Scancode::Escape, Mod::NOMOD);
+        d.press(Scancode::End, Mod::NOMOD);
+        d.press(Scancode::Up, Mod::NOMOD);
+        d.press(Scancode::Return, Mod::NOMOD);
         assert_eq!(d.app.describe(), "scene");
         d.run(Duration::from_secs(3));
         assert_eq!(d.app.describe(), "menu");
@@ -1473,36 +1534,59 @@ mod tests {
         d.run(Duration::from_secs(5));
         assert_eq!(d.app.describe(), "menu+levels");
 
-        // level 3 from the selection, left with Escape: the menu's box
-        // offers its story after it
+        // level 3 from the selection; Escape: the pause menu offers its
+        // story after it (unlocked)
         d.press(Scancode::Up, Mod::NOMOD);
         d.press(Scancode::Return, Mod::NOMOD);
         d.until_game(Duration::from_secs(120));
         assert_eq!(d.app.game.counter.current, 3);
         d.press(Scancode::Escape, Mod::NOMOD);
-        d.run(Duration::from_secs(3));
-        assert_eq!(d.app.describe(), "menu");
-        dump(&d, "menu_kept_level3");
-        let Screen::Menu { menu: m, .. } = &d.app.screen else { unreachable!() };
-        assert_eq!(m.stories, [Story::After(2)]);
+        assert_eq!(d.app.describe(), "game+pause");
+        dump(&d, "pause_level3");
+        let pause_items = |d: &Driver| match &d.app.screen {
+            Screen::Game(Overlay::Pause(p)) => (p.items().to_vec(), p.chosen()),
+            _ => panic!("no pause menu: {}", d.app.describe()),
+        };
+        let (items, _) = pause_items(&d);
+        assert_eq!(
+            items,
+            [pause::Action::Resume, pause::Action::Story(Story::After(2)), pause::Action::Timeline, pause::Action::Options, pause::Action::MainMenu, pause::Action::Quit]
+        );
         let (_, lines, _) = d.app.compose();
         assert!(lines.iter().any(|l| l.text == "Story: After Level 3"));
-        // the last row of the box: Continue, Levels, Timeline, the story
-        d.press(Scancode::Up, Mod::NOMOD);
+        // the story plays, then the pause menu again, on it, over level 3
+        d.press(Scancode::Down, Mod::NOMOD);
         d.press(Scancode::Return, Mod::NOMOD);
         assert_eq!(d.app.describe(), "scene");
         d.run(Duration::from_secs(3));
+        dump(&d, "pause_story_scrolling");
         d.press(Scancode::Space, Mod::NOMOD);
         d.run(Duration::from_secs(5));
-        assert_eq!(d.app.describe(), "menu");
-        // Continue (the box's first row) plays on in level 3
-        d.press(Scancode::Return, Mod::NOMOD);
-        d.until_game(Duration::from_secs(10));
+        assert_eq!(d.app.describe(), "game+pause");
+        assert_eq!(pause_items(&d).1, pause::Action::Story(Story::After(2)));
         assert_eq!(d.app.game.counter.current, 3);
-        // a new app reads the kept game's level from Continue's file
-        let kept = d.app.kept_level;
-        d.app.kept_level = None;
-        assert_eq!(d.app.kept_level(), kept);
+        // the timeline and the options come back to it
+        d.press(Scancode::Down, Mod::NOMOD);
+        d.press(Scancode::Return, Mod::NOMOD);
+        assert_eq!(d.app.describe(), "game+timeline");
+        d.press(Scancode::Escape, Mod::NOMOD);
+        assert_eq!(d.app.describe(), "game+pause");
+        d.press(Scancode::Down, Mod::NOMOD);
+        d.press(Scancode::Return, Mod::NOMOD);
+        assert_eq!(d.app.describe(), "game+options");
+        d.press(Scancode::Escape, Mod::NOMOD);
+        assert_eq!(d.app.describe(), "game+pause");
+        // Resume: the game goes on
+        d.press(Scancode::Home, Mod::NOMOD);
+        d.press(Scancode::Return, Mod::NOMOD);
+        assert_eq!(d.app.describe(), "game");
+        let f = d.app.frames_run;
+        d.run(Duration::from_millis(500));
+        assert!(d.app.frames_run > f);
+        // Backspace's timeline (not from the pause menu) goes back to the game
+        d.press(Scancode::Backspace, Mod::NOMOD);
+        d.press(Scancode::Escape, Mod::NOMOD);
+        assert_eq!(d.app.describe(), "game");
         let _ = std::fs::remove_dir_all(&prefs);
     }
 

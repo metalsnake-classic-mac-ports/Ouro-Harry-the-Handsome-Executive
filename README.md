@@ -56,8 +56,9 @@ level number starts it at once. As in every Ouro port, dying costs no game
 (the level starts again; the panel counts your deaths), any level can be
 chosen in the level selection (L, with your best, first and latest time,
 and the story pictures between the levels once you have reached them),
-Esc or quitting keeps the game for Continue (the menu's box then also
-offers the stories of the level you left), and Backspace rewinds: it
+Esc pauses the game with a menu (Resume, the level's stories, Timeline,
+Options, Main Menu, Quit), leaving or quitting keeps the game for
+Continue, and Backspace rewinds: it
 shows the snapshots (one every 5 seconds, and each copier save) as a
 timeline to play on from. A data pack on the
 command line, in `HARRY_DATA`, or as `ouro-harry-data.zip` next to the
@@ -65,8 +66,8 @@ program or in the current folder replaces the built-in one. Default keys
 as on the Mac: ← → turn, ↓ scoot, ↑ inch, Space
 kick, Control select item, Option (Alt) use item, 1–4 pick a weapon or the
 swivel, Tab the map, Caps Lock pause; Command (or Ctrl) + I opens the
-options during a game, F11 switches to full screen, Esc leaves the game
-(it is kept), Backspace shows the timeline. The game pauses when its window loses the focus. Keys,
+options during a game, F11 switches to full screen, Esc opens the pause
+menu, Backspace shows the timeline. The game pauses when its window loses the focus. Keys,
 scaling (whole pixels, free, or the original size), full screen, volumes and saving between
 levels are set in the options, which are saved in SDL's preference folder
 (macOS: `~/Library/Application Support/MetalSnake/Ouro Harry`), with the
