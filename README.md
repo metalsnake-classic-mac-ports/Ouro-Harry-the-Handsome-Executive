@@ -4,7 +4,7 @@ Website: https://metalsnake-classic-mac-ports.github.io/Ouro-Harry-the-Handsome-
 
 ![Level 1 of Harry the Handsome Executive in Ouro Harry](docs/site/screen-level1.png)
 
-# About this project
+## About this project
 Ouro Harry: a new implementation of Harry the Handsome Executive in Rust, for
 macOS, Windows and Linux. The rules come from the original's PowerPC code
 (version 1.0.1) and are checked against it: its routines run in Unicorn next
@@ -30,6 +30,53 @@ On Windows (10 or newer, x64), download `ouro-harry-windows-x64.zip` from the
 `ouro-harry.exe`. It is not signed: the first time, Windows asks you to confirm
 (More info, Run anyway).
 
+## Playing
+`ouro-harry` opens the main menu: New Game, Continue Game, Levels, Timeline
+(once a game has been started), Instructions, Options, Credits and Quit. Pick
+an entry with the mouse, its letter, or the arrows and Return.
+
+As in every Ouro port:
+- Dying costs no game: the level starts again, and the panel counts your deaths.
+- The level selection (L) starts any level and shows your best, first and
+  latest time. A later level brings the guns the levels before it hold. The
+  story pictures between the levels are listed there once you have reached them.
+- Leaving a game or quitting keeps it for Continue.
+- Backspace rewinds: the snapshots (one every 5 seconds, and each copier save)
+  form a timeline to play on from.
+
+Keys, as on the Mac (they can be changed in the options):
+
+| Key | Action |
+|---|---|
+| ← → | Turn |
+| ↓ | Scoot (push off with both feet) |
+| ↑ | Inch forward |
+| Space | Kick |
+| Control | Select the next item |
+| Option (Alt) | Use the selected item |
+| 1–4 | Pick a weapon or the swivel |
+| Tab | Map of where Harry has been |
+| Caps Lock | Pause |
+| Command I (Ctrl I) | Options during a game |
+| F11 | Full screen |
+| Backspace | Rewind: the timeline |
+| Esc | Pause menu: Resume, the level's stories (Prologue, Epilogue), Timeline, Options, Main Menu, Quit |
+
+The game pauses when its window loses the focus.
+
+### Options and files
+The options set the keys, the scaling (whole pixels, free, or the original
+size), full screen, the volumes, saving between levels and the start-up
+screens (the Ambrosia logo and the loading screen, shown at the first start;
+a key skips them). They are saved in SDL's preference folder (macOS:
+`~/Library/Application Support/MetalSnake/Ouro Harry`), together with the
+records and the kept game. `OURO_PREFS=<folder>` keeps all of them in another
+folder instead, for tests or a fresh start.
+
+The game data is built into the program. A data pack given on the command line
+(`ouro-harry pack.zip`), in `HARRY_DATA`, or as `ouro-harry-data.zip` next to
+the program or in the current folder replaces it.
+
 ## Building
 You need Rust (via [rustup](https://rustup.rs)) and SDL3
 (macOS: `brew install sdl3`). The port takes the screens shared by all
@@ -49,38 +96,15 @@ the packages):
 
     cargo run --release -p harry --features sdl3/build-from-source-static
 
-`ouro-harry [pack.zip] [level]` plays the game: main menu (New Game,
-Continue Game, Levels, Timeline, Instructions, Options, Credits, Quit; the
-mouse, the letters or the arrows and Return), the story, the levels, music and sound; a
-level number starts it at once. As in every Ouro port, dying costs no game
-(the level starts again; the panel counts your deaths), any level can be
-chosen in the level selection (L, with your best, first and latest time,
-and the story pictures between the levels once you have reached them;
-a later level brings the guns the levels before it hold),
-Esc pauses the game with a menu (Resume, the level's stories as Prologue
-and Epilogue, Timeline, Options, Main Menu, Quit), leaving or quitting keeps the game for
-Continue, and Backspace rewinds: it
-shows the snapshots (one every 5 seconds, and each copier save) as a
-timeline to play on from. A data pack on the
-command line, in `HARRY_DATA`, or as `ouro-harry-data.zip` next to the
-program or in the current folder replaces the built-in one. Default keys
-as on the Mac: ← → turn, ↓ scoot, ↑ inch, Space
-kick, Control select item, Option (Alt) use item, 1–4 pick a weapon or the
-swivel, Tab the map, Caps Lock pause; Command (or Ctrl) + I opens the
-options during a game, F11 switches to full screen, Esc opens the pause
-menu, Backspace shows the timeline. The game pauses when its window loses the focus. Keys,
-scaling (whole pixels, free, or the original size), full screen, volumes, saving between
-levels and the start-up screens (the Ambrosia logo and the loading screen, shown at the
-first start; a key skips them) are set in the options, which are saved in SDL's preference folder
-(macOS: `~/Library/Application Support/MetalSnake/Ouro Harry`), with the
-records and the kept game; `OURO_PREFS=<folder>` keeps them all in another
-folder instead (for tests or a fresh start). F8 / F7 jump to the next / previous level (for testing).
-`ouro-harry --screenshot out.bmp [level] [frames]` runs the frames
-without a window and writes the picture; with `HARRY_SAVE=<file>` it, and
-Continue Game, start from that saved game.
-`ouro-harry --level-map out.png [level] [frames]` draws a whole level
-as one 4096 × 4096 PNG (both tile layers, the props, every sprite with
-its face and colours), after the frames (default 1).
+For testing:
+- `ouro-harry [pack.zip] [level]`: a level number starts that level at once.
+- F8 / F7 jump to the next / previous level.
+- `ouro-harry --screenshot out.bmp [level] [frames]` runs the frames without
+  a window and writes the picture. With `HARRY_SAVE=<file>` it starts from
+  that saved game, and so does Continue Game.
+- `ouro-harry --level-map out.png [level] [frames]` draws a whole level as one
+  4096 × 4096 PNG (both tile layers, the props, every sprite with its face and
+  colours), after the frames (default 1).
 
 The data pack is made from the original game, Harry the Handsome
 Executive 1.0.1 (installed on a classic Mac or in SheepShaver, its files
