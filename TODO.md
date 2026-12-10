@@ -6,8 +6,7 @@ git history.
 ## Game
 - [ ] `IntroLevel`'s text card for levels without a title picture (needed for fan worlds)
 
-
-## The rules for all ports (`../CLAUDE.md`, "How every port plays", 2026-11-12)
+## Rules for all ports (`../CLAUDE.md`, "How every port plays", 2026-11-12)
 - [ ] What counts as a run's time: for now from the level's start to its exit, deaths
       included, the game's frames while playing (NOTES.md, "Port improvements"); confirm
       or change
@@ -27,7 +26,7 @@ git history.
       actions, set on the keys page; the menus by gamepad too. Maybe later shared by all
       ports in a common Ouro framework
 
-## The original's bugs
+## Bugs of the original
 - [ ] Watch them with the `ouro-harry-repro` saves (systemless: `re/tools/sl_repro.py`, values
       with `re/tools/sl_peek.py`; then SheepShaver for what systemless may draw wrong) and note
       what is seen in BUGS.md ("See it"). Seen so far: meter-end, backfire, vial. Next: the shots
