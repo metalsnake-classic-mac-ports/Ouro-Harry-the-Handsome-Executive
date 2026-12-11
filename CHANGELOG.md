@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- On high-resolution screens (Retina) the window is drawn at the screen's own pixels: the
+  picture and the texts are sharper, and whole-multiple scaling has finer steps.
+
 ## [0.3.0] - 2026-12-09
 
 ### Added

@@ -375,6 +375,7 @@ fn main() -> Result<()> {
     let window = video
         .window("Harry the Handsome Executive", 2 * render::SCREEN_WIDTH as u32, 2 * render::SCREEN_HEIGHT as u32)
         .resizable()
+        .high_pixel_density()
         .position_centered()
         .build()?;
     let mut events = sdl.event_pump()?;
