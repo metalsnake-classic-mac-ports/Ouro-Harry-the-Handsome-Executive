@@ -7,15 +7,15 @@
 //!   `faces/ID.png` its picture (RGBA, colours of the screen palette `clut`
 //!   8, transparent pixels with alpha 0)
 //! - `tiles.txt`: per tile set `foreground background` (PICT ids);
-//!   `tiles/fg_ID.png` (256 × 256, transparent where the mask is clear) and
-//!   `tiles/bg_ID.png` (256 × 384)
+//!   `tiles/fg_ID.png` (256 × 256, transparent where the original's
+//!   picture is white) and `tiles/bg_ID.png` (256 × 384)
 //! - `pictures/ID.png`: pictures (RGBA, opaque)
 //! - `icons/ID.png`: colour icons (RGBA, transparent outside the mask)
 //! - `world/ID.png`: the world's pictures (RGBA, opaque);
 //!   `world.txt`: the world's fields (`WorldInfo`), `name value` per line
 //! - `masks/cicn_ID.png`, `masks/walls.png`: collision masks (grey, white
 //!   = set)
-//! - `levels/NN.txt`: the levels of Episode 1 (`level`)
+//! - `levels/NN.txt`: the world's levels from 01 on (`level`)
 //! - `words/ID.txt`: the word lists of the memo and phone sentences
 //!   (`STR#` 6900–6905, 6800–6801), one string per line (UTF-8)
 //! - `sounds/ID.wav`, `world_sounds/ID.wav`: the sounds (8-bit mono WAV)
@@ -24,7 +24,13 @@
 //!   `music/samples/KEY.wav` (8-bit mono): the music (`music`); optional
 //!   `music/recordings/ID.wav` / `.flac`, played instead of tune ID
 //! - `texts.txt`: the world's texts, `n text` per line (UTF-8; a line
-//!   break inside a text is `\r`, a backslash `\\`)
+//!   break inside a text is `\r` or `\n`, a backslash `\\`)
+//!
+//! A **world pack** (`write_world`, a custom world converted) is an Ouro
+//! pack (`ouro-packs/FORMAT.md`) of kind `levels`: `pack.toml`,
+//! `preview.png` and the world's files of the list above (`world.txt`,
+//! `levels/`, `tiles.txt`, `tiles/` - only those not the base's -,
+//! `world/`, `texts.txt`, `world_sounds/`).
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Cursor, Read, Write};
@@ -33,7 +39,7 @@ use harry_core::mask::Mask;
 use zip::write::SimpleFileOptions;
 
 use crate::music;
-use crate::{Face, GameData, Image, MaskImages, Result, Sound, TileSet, WorldInfo, clut8, corrupt, level};
+use crate::{Face, GameData, Image, MaskImages, Result, Sound, TileSet, World, WorldInfo, clut8, corrupt, level};
 
 /// The first line of `pack.txt`.
 pub const FORMAT: &str = "Harry the Handsome Executive data pack 8";
@@ -127,25 +133,9 @@ pub fn write(data: &GameData) -> Result<Vec<u8>> {
         put(&format!("faces/{id}.png"), &image_png(&f.image))?;
     }
     put("faces.txt", faces.as_bytes())?;
-    let mut tiles = String::new();
-    for ((fg, bg), t) in &data.tile_sets {
-        tiles.push_str(&format!("{fg} {bg}\n"));
-        put(&format!("tiles/fg_{fg}.png"), &image_png(&t.foreground))?;
-        put(&format!("tiles/bg_{bg}.png"), &image_png(&t.background))?;
-    }
-    put("tiles.txt", tiles.as_bytes())?;
     for (id, p) in &data.pictures {
         put(&format!("pictures/{id}.png"), &image_png(p))?;
     }
-    for (id, p) in &data.world_pictures {
-        put(&format!("world/{id}.png"), &image_png(p))?;
-    }
-    let w = &data.world;
-    let world = format!(
-        "scroll_music {}\nwin_scroll {}\nwin_show {}\nwin_seconds {}\nwin_music {}\nfirst_level {}\n",
-        w.scroll_music, w.win_scroll, w.win_show, w.win_seconds, w.win_music, w.first_level
-    );
-    put("world.txt", world.as_bytes())?;
     for (id, p) in &data.icons {
         put(&format!("icons/{id}.png"), &image_png(p))?;
     }
@@ -162,20 +152,15 @@ pub fn write(data: &GameData) -> Result<Vec<u8>> {
         }
     }
     put("masks/walls.png", &mask_png(&Mask::new(256, 128, sheet)))?;
-    for (i, l) in data.levels.iter().enumerate() {
-        put(&format!("levels/{:02}.txt", i + 1), level::write(l).as_bytes())?;
-    }
-    put("texts.txt", texts_file(&data.texts).as_bytes())?;
     put("messages.txt", texts_file(&data.messages).as_bytes())?;
     for (id, list) in word_lists(&data.words) {
         let lines: Vec<String> = list.iter().map(|w| harry_core::text::mac_roman(w)).collect();
         put(&format!("words/{id}.txt"), format!("{}\n", lines.join("\n")).as_bytes())?;
     }
-    for (dir, set) in [("sounds", &data.sounds), ("world_sounds", &data.world_sounds)] {
-        for (id, snd) in set {
-            put(&format!("{dir}/{id}.wav"), &wav(snd))?;
-        }
+    for (id, snd) in &data.sounds {
+        put(&format!("sounds/{id}.wav"), &wav(snd))?;
     }
+    write_world_files(&data.world_part(), &mut put)?;
     let m = &data.music;
     for (id, t) in &m.tunes {
         put(&format!("music/tunes/{id}.txt"), music::tune_text(t).as_bytes())?;
@@ -193,56 +178,262 @@ pub fn write(data: &GameData) -> Result<Vec<u8>> {
     Ok(cursor.into_inner())
 }
 
-/// Whether these bytes look like a zip file.
-pub fn is_pack(bytes: &[u8]) -> bool {
-    bytes.starts_with(b"PK\x03\x04")
+/// The files of a world, in both the data pack (Episode 1) and a world
+/// pack: `world.txt`, `levels/`, `tiles.txt`, `world/`, `texts.txt`,
+/// `world_sounds/`. `tile_files` says which tile pictures to write: all of
+/// them in the data pack, a world pack's own in a world pack.
+fn write_world_files_with(
+    world: &World,
+    tile_files: impl Fn(char, i16, &Image) -> bool,
+    put: &mut impl FnMut(&str, &[u8]) -> Result<()>,
+) -> Result<()> {
+    let w = &world.info;
+    let info = format!(
+        "scroll_music {}\nwin_scroll {}\nwin_show {}\nwin_seconds {}\nwin_music {}\nfirst_level {}\n",
+        w.scroll_music, w.win_scroll, w.win_show, w.win_seconds, w.win_music, w.first_level
+    );
+    put("world.txt", info.as_bytes())?;
+    for (i, l) in world.levels.iter().enumerate() {
+        put(&format!("levels/{:02}.txt", i + 1), level::write(l).as_bytes())?;
+    }
+    let mut tiles = String::new();
+    // a picture in several sets is written once
+    let mut written = std::collections::BTreeSet::new();
+    for ((fg, bg), t) in &world.tile_sets {
+        tiles.push_str(&format!("{fg} {bg}\n"));
+        for (kind, id, image) in [('f', *fg, &t.foreground), ('b', *bg, &t.background)] {
+            if tile_files(kind, id, image) && written.insert((kind, id)) {
+                put(&format!("tiles/{kind}g_{id}.png"), &image_png(image))?;
+            }
+        }
+    }
+    put("tiles.txt", tiles.as_bytes())?;
+    for (id, p) in &world.pictures {
+        put(&format!("world/{id}.png"), &image_png(p))?;
+    }
+    put("texts.txt", texts_file(&world.texts).as_bytes())?;
+    for (id, snd) in &world.sounds {
+        put(&format!("world_sounds/{id}.wav"), &wav(snd))?;
+    }
+    Ok(())
 }
 
-/// Read a pack (the bytes of the zip file).
-pub fn read(bytes: &[u8]) -> Result<GameData> {
-    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| corrupt(e.to_string()))?;
-    let mut get = |name: &str| -> Result<Vec<u8>> {
-        let mut f = zip.by_name(name).map_err(|_| corrupt(format!("{name} missing")))?;
-        let mut d = Vec::new();
-        f.read_to_end(&mut d).map_err(|e| corrupt(format!("{name}: {e}")))?;
-        Ok(d)
+fn write_world_files(world: &World, put: &mut impl FnMut(&str, &[u8]) -> Result<()>) -> Result<()> {
+    write_world_files_with(world, |_, _, _| true, put)
+}
+
+/// The foreground and background tile pictures of `data` by their `PICT` id.
+fn tile_pictures(data: &GameData) -> (BTreeMap<i16, &Image>, BTreeMap<i16, &Image>) {
+    let foregrounds = data.tile_sets.iter().map(|((fg, _), t)| (*fg, &t.foreground)).collect();
+    let backgrounds = data.tile_sets.iter().map(|((_, bg), t)| (*bg, &t.background)).collect();
+    (foregrounds, backgrounds)
+}
+
+/// What a world pack's `pack.toml` says: the Ouro pack manifest
+/// (`ouro-packs/FORMAT.md`), kind `levels`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorldManifest {
+    /// a-z, 0-9 and '-', 3 to 40 characters (see [`pack_id`])
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub authors: Vec<String>,
+    /// An SPDX licence expression
+    pub licence: String,
+    pub description: String,
+    /// The port versions it works with (a SemVer range)
+    pub port: String,
+}
+
+impl WorldManifest {
+    /// The manifest of a world converted from a world file of the original
+    /// era: its name from the file's, author and licence not known.
+    pub fn converted(name: &str, port_version: &str) -> WorldManifest {
+        WorldManifest {
+            id: pack_id(name),
+            name: name.chars().take(60).collect::<String>().trim().to_string(),
+            version: "1.0.0".into(),
+            authors: vec!["unknown".into()],
+            // a custom world of the 1990s says nothing about its licence
+            licence: "LicenseRef-unknown".into(),
+            description: format!("The custom world \"{name}\", converted from its world file."),
+            port: format!(">={port_version}"),
+        }
+    }
+
+    /// The `pack.toml` text.
+    pub fn toml(&self) -> String {
+        let authors: Vec<String> = self.authors.iter().map(|a| toml_string(a)).collect();
+        format!(
+            "format = 1\nid = {}\nname = {}\nversion = {}\nkind = \"levels\"\nauthors = [{}]\nlicence = {}\ndescription = {}\n\n[game]\nid = \"harry\"\nport = {}\n",
+            toml_string(&self.id),
+            toml_string(&self.name),
+            toml_string(&self.version),
+            authors.join(", "),
+            toml_string(&self.licence),
+            toml_string(&self.description),
+            toml_string(&self.port),
+        )
+    }
+}
+
+/// A TOML basic string: quoted, with `"`, `\` and control characters
+/// escaped.
+fn toml_string(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04X}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// A pack id made from a name: lower-case letters and digits, every other
+/// run of characters one '-', 3 to 40 characters ("world" when too little
+/// is left, padded with "-world" when too short).
+pub fn pack_id(name: &str) -> String {
+    let mut id = String::new();
+    for c in name.chars() {
+        // anything but ASCII letters and digits (accented letters too)
+        // becomes a separator
+        let c = c.to_ascii_lowercase();
+        if c.is_ascii_alphanumeric() {
+            id.push(c);
+        } else if !id.ends_with('-') {
+            id.push('-');
+        }
+    }
+    let mut id: String = id.trim_matches('-').chars().take(40).collect();
+    id = id.trim_end_matches('-').to_string();
+    if id.is_empty() {
+        id = "world".into();
+    }
+    if id.len() < 3 {
+        id.push_str("-world");
+    }
+    id
+}
+
+/// A world pack (the bytes of the zip file): an Ouro pack of kind
+/// `levels` with the world's files under the data pack's paths, and
+/// `preview.png` (`preview`: RGB, 640 × 480, the start of its first level).
+/// Tile pictures the same as `base`'s of the same id are left out: the
+/// pack holds only what the world brings, and `read_world` takes the rest
+/// from the base files, as the original's Resource Manager does.
+pub fn write_world(world: &World, base: &GameData, manifest: &WorldManifest, preview: &[u8]) -> Result<Vec<u8>> {
+    if preview.len() != 640 * 480 * 3 {
+        return Err(corrupt("the preview is not 640 × 480 RGB"));
+    }
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let mut put = |name: &str, bytes: &[u8]| -> Result<()> {
+        zip.start_file(name, SimpleFileOptions::default()).map_err(|e| corrupt(e.to_string()))?;
+        zip.write_all(bytes).map_err(|e| corrupt(e.to_string()))
     };
-    let text = |d: Vec<u8>| String::from_utf8_lossy(&d).into_owned();
-    if !text(get("pack.txt")?).starts_with(FORMAT) {
-        return Err(corrupt(format!("pack.txt does not start with {FORMAT:?}")));
-    }
-    let colours: HashMap<[u8; 3], u8> = clut8().iter().enumerate().map(|(i, c)| (*c, i as u8)).collect();
-    let mut faces = BTreeMap::new();
-    for line in text(get("faces.txt")?).lines() {
-        let v: Vec<i16> = line.split_whitespace().map(|w| w.parse().map_err(|_| corrupt("faces.txt"))).collect::<Result<_>>()?;
-        if v.len() != 9 {
-            return Err(corrupt("faces.txt: 9 numbers per line"));
+    put("pack.toml", manifest.toml().as_bytes())?;
+    put("preview.png", &encode_png(640, 480, png::ColorType::Rgb, preview))?;
+    let (base_fg, base_bg) = tile_pictures(base);
+    let own = |kind: char, id: i16, image: &Image| {
+        let base = if kind == 'f' { base_fg.get(&id) } else { base_bg.get(&id) };
+        base != Some(&image)
+    };
+    write_world_files_with(world, own, &mut put)?;
+    let cursor = zip.finish().map_err(|e| corrupt(e.to_string()))?;
+    Ok(cursor.into_inner())
+}
+
+/// Read a world pack (`write_world`): tile pictures it lacks come from
+/// `base`; a level picture it lacks is left out (the game then shows the
+/// level's name, as the original does without a title picture).
+pub fn read_world(bytes: &[u8], base: &GameData) -> Result<World> {
+    let mut files = Files::new(bytes)?;
+    let colours = colours();
+    let (base_fg, base_bg) = tile_pictures(base);
+    let tile = |files: &mut Files, kind: &str, id: i16, base: &BTreeMap<i16, &Image>| -> Result<Image> {
+        match files.optional(&format!("tiles/{kind}_{id}.png"))? {
+            Some(png) => png_image(&png, &colours),
+            None => base.get(&id).map(|image| (*image).clone()).ok_or_else(|| corrupt(format!("tiles/{kind}_{id}.png missing"))),
         }
-        let image = png_image(&get(&format!("faces/{}.png", v[0]))?, &colours)?;
-        faces.insert(v[0], Face { bounds: [v[1], v[2], v[3], v[4]], rect2: [v[5], v[6], v[7], v[8]], image });
-    }
+    };
+    let info = read_world_info(&files.text("world.txt")?)?;
+    let levels = read_levels(&mut files)?;
     let mut tile_sets = BTreeMap::new();
-    for line in text(get("tiles.txt")?).lines() {
-        let v: Vec<i16> = line.split_whitespace().map(|w| w.parse().map_err(|_| corrupt("tiles.txt"))).collect::<Result<_>>()?;
-        if v.len() != 2 {
-            return Err(corrupt("tiles.txt: 2 numbers per line"));
-        }
-        let foreground = png_image(&get(&format!("tiles/fg_{}.png", v[0]))?, &colours)?;
-        let background = png_image(&get(&format!("tiles/bg_{}.png", v[1]))?, &colours)?;
-        tile_sets.insert((v[0], v[1]), TileSet { foreground, background });
+    for (fg, bg) in read_tile_ids(&files.text("tiles.txt")?)? {
+        let foreground = tile(&mut files, "fg", fg, &base_fg)?;
+        let background = tile(&mut files, "bg", bg, &base_bg)?;
+        tile_sets.insert((fg, bg), TileSet { foreground, background });
     }
     let mut pictures = BTreeMap::new();
-    for id in crate::PICTURES {
-        pictures.insert(id, png_image(&get(&format!("pictures/{id}.png"))?, &colours)?);
-    }
-    // optional: packs before 0.3.0 have no start-up pictures
-    for id in crate::START_PICTURES {
-        if let Ok(png) = get(&format!("pictures/{id}.png")) {
+    for id in info.picture_ids(&levels) {
+        if let Some(png) = files.optional(&format!("world/{id}.png"))? {
             pictures.insert(id, png_image(&png, &colours)?);
         }
     }
+    let texts = match files.optional("texts.txt")? {
+        Some(d) => read_texts(&String::from_utf8_lossy(&d), "texts.txt")?,
+        None => BTreeMap::new(),
+    };
+    let sounds = files.sounds("world_sounds")?;
+    Ok(World { info, levels, tile_sets, pictures, texts, sounds })
+}
+
+/// A zip's files, read by name.
+struct Files {
+    zip: zip::ZipArchive<Cursor<Vec<u8>>>,
+    names: Vec<String>,
+}
+
+impl Files {
+    fn new(bytes: &[u8]) -> Result<Files> {
+        let zip = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).map_err(|e| corrupt(e.to_string()))?;
+        let names = zip.file_names().filter_map(|n| n.ok().map(|n| n.into_owned())).collect();
+        Ok(Files { zip, names })
+    }
+
+    /// A file that may be missing.
+    fn optional(&mut self, name: &str) -> Result<Option<Vec<u8>>> {
+        let Ok(mut f) = self.zip.by_name(name) else { return Ok(None) };
+        let mut d = Vec::new();
+        f.read_to_end(&mut d).map_err(|e| corrupt(format!("{name}: {e}")))?;
+        Ok(Some(d))
+    }
+
+    fn get(&mut self, name: &str) -> Result<Vec<u8>> {
+        self.optional(name)?.ok_or_else(|| corrupt(format!("{name} missing")))
+    }
+
+    fn text(&mut self, name: &str) -> Result<String> {
+        Ok(String::from_utf8_lossy(&self.get(name)?).into_owned())
+    }
+
+    /// The 8-bit WAVs of a folder by their id.
+    fn sounds(&mut self, dir: &str) -> Result<BTreeMap<i16, Sound>> {
+        let mut set = BTreeMap::new();
+        let names: Vec<String> = self.names.iter().filter(|n| n.starts_with(&format!("{dir}/")) && n.ends_with(".wav")).cloned().collect();
+        for name in names {
+            let id: i16 = name[dir.len() + 1..name.len() - 4].parse().map_err(|_| corrupt(format!("{name}: bad name")))?;
+            let d = self.get(&name)?;
+            set.insert(id, unwav(&d).ok_or_else(|| corrupt(format!("{name}: not an 8-bit mono WAV")))?);
+        }
+        Ok(set)
+    }
+}
+
+/// The screen palette's colours to their index.
+fn colours() -> HashMap<[u8; 3], u8> {
+    clut8().iter().enumerate().map(|(i, c)| (*c, i as u8)).collect()
+}
+
+fn read_world_info(file: &str) -> Result<WorldInfo> {
     let mut world = WorldInfo::default();
-    for line in text(get("world.txt")?).lines() {
+    for line in file.lines() {
         let (k, v) = line.split_once(' ').ok_or_else(|| corrupt("world.txt"))?;
         let v: i16 = v.trim().parse().map_err(|_| corrupt("world.txt"))?;
         match k {
@@ -255,70 +446,135 @@ pub fn read(bytes: &[u8]) -> Result<GameData> {
             _ => {}
         }
     }
+    Ok(world)
+}
+
+/// `levels/01.txt` on, up to the first one missing (at least one).
+fn read_levels(files: &mut Files) -> Result<Vec<harry_core::Level>> {
+    let mut levels = Vec::new();
+    while let Some(d) = files.optional(&format!("levels/{:02}.txt", levels.len() + 1))? {
+        levels.push(level::parse(&String::from_utf8_lossy(&d))?);
+    }
+    if levels.is_empty() {
+        return Err(corrupt("levels/01.txt missing"));
+    }
+    Ok(levels)
+}
+
+fn read_tile_ids(file: &str) -> Result<Vec<(i16, i16)>> {
+    file.lines()
+        .map(|line| {
+            let v: Vec<i16> = line.split_whitespace().map(|w| w.parse().map_err(|_| corrupt("tiles.txt"))).collect::<Result<_>>()?;
+            match v[..] {
+                [fg, bg] => Ok((fg, bg)),
+                _ => Err(corrupt("tiles.txt: 2 numbers per line")),
+            }
+        })
+        .collect()
+}
+
+/// The catalogue fan packs are checked against (`ouro-pack`): the data
+/// pack's files with their picture sizes, except that the world's pictures
+/// (`world/`) have none: they are Episode 1's, and a world pack brings its
+/// own at any size in their place (the same ids, other pictures).
+pub fn catalogue(data_pack: &[u8], port: &str) -> Result<ouro_pack::Catalogue> {
+    let port = ouro_pack::semver::Version::parse(port).map_err(|e| corrupt(format!("port version: {e}")))?;
+    let mut catalogue = ouro_pack::Catalogue::from_data_pack(data_pack, "harry", port, (640, 480)).map_err(corrupt)?;
+    for (path, size) in &mut catalogue.files {
+        if path.starts_with("world/") {
+            *size = None;
+        }
+    }
+    Ok(catalogue)
+}
+
+/// Whether these bytes look like a zip file.
+pub fn is_pack(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"PK\x03\x04")
+}
+
+/// Read a pack (the bytes of the zip file).
+pub fn read(bytes: &[u8]) -> Result<GameData> {
+    let mut files = Files::new(bytes)?;
+    if !files.text("pack.txt")?.starts_with(FORMAT) {
+        return Err(corrupt(format!("pack.txt does not start with {FORMAT:?}")));
+    }
+    let colours = colours();
+    let mut faces = BTreeMap::new();
+    for line in files.text("faces.txt")?.lines() {
+        let v: Vec<i16> = line.split_whitespace().map(|w| w.parse().map_err(|_| corrupt("faces.txt"))).collect::<Result<_>>()?;
+        if v.len() != 9 {
+            return Err(corrupt("faces.txt: 9 numbers per line"));
+        }
+        let image = png_image(&files.get(&format!("faces/{}.png", v[0]))?, &colours)?;
+        faces.insert(v[0], Face { bounds: [v[1], v[2], v[3], v[4]], rect2: [v[5], v[6], v[7], v[8]], image });
+    }
+    let mut tile_sets = BTreeMap::new();
+    for (fg, bg) in read_tile_ids(&files.text("tiles.txt")?)? {
+        let foreground = png_image(&files.get(&format!("tiles/fg_{fg}.png"))?, &colours)?;
+        let background = png_image(&files.get(&format!("tiles/bg_{bg}.png"))?, &colours)?;
+        tile_sets.insert((fg, bg), TileSet { foreground, background });
+    }
+    let mut pictures = BTreeMap::new();
+    for id in crate::PICTURES {
+        pictures.insert(id, png_image(&files.get(&format!("pictures/{id}.png"))?, &colours)?);
+    }
+    // optional: packs before 0.3.0 have no start-up pictures
+    for id in crate::START_PICTURES {
+        if let Some(png) = files.optional(&format!("pictures/{id}.png"))? {
+            pictures.insert(id, png_image(&png, &colours)?);
+        }
+    }
+    let world = read_world_info(&files.text("world.txt")?)?;
     let mut icons = BTreeMap::new();
     for id in crate::ICONS {
-        icons.insert(id, png_image(&get(&format!("icons/{id}.png"))?, &colours)?);
+        icons.insert(id, png_image(&files.get(&format!("icons/{id}.png"))?, &colours)?);
     }
     let mut cicns = BTreeMap::new();
     for id in [290, 299, 571, 572, 573, 574, 598, 599, 1299] {
-        cicns.insert(id, png_mask(&get(&format!("masks/cicn_{id}.png"))?)?);
+        cicns.insert(id, png_mask(&files.get(&format!("masks/cicn_{id}.png"))?)?);
     }
-    let sheet = png_mask(&get("masks/walls.png")?)?;
+    let sheet = png_mask(&files.get("masks/walls.png")?)?;
     let walls = (0..32)
         .map(|k| {
             let bits = (0..32).flat_map(|y| (0..32).map(move |x| (x, y))).map(|(x, y)| sheet.get(k % 8 * 32 + x, k / 8 * 32 + y)).collect();
             Mask::new(32, 32, bits)
         })
         .collect();
-    let mut levels = Vec::new();
-    for i in 1..=15 {
-        levels.push(level::parse(&text(get(&format!("levels/{i:02}.txt"))?))?);
-    }
+    let levels = read_levels(&mut files)?;
     let mut world_pictures = BTreeMap::new();
     for id in world.picture_ids(&levels) {
-        world_pictures.insert(id, png_image(&get(&format!("world/{id}.png"))?, &colours)?);
+        world_pictures.insert(id, png_image(&files.get(&format!("world/{id}.png"))?, &colours)?);
     }
-    let texts = read_texts(&text(get("texts.txt")?), "texts.txt")?;
-    let messages = read_texts(&text(get("messages.txt")?), "messages.txt")?;
+    let texts = read_texts(&files.text("texts.txt")?, "texts.txt")?;
+    let messages = read_texts(&files.text("messages.txt")?, "messages.txt")?;
     let mut words = harry_core::words::Words::default();
     for (k, id) in (6900..6906).chain(6800..6802).enumerate() {
-        let list: Vec<Vec<u8>> = text(get(&format!("words/{id}.txt"))?).lines().map(harry_core::text::to_mac_roman).collect();
+        let list: Vec<Vec<u8>> = files.text(&format!("words/{id}.txt"))?.lines().map(harry_core::text::to_mac_roman).collect();
         if k < 6 {
             words.buzz[k] = list;
         } else {
             words.phone[k - 6] = list;
         }
     }
-    let names: Vec<String> = zip.file_names().filter_map(|n| n.ok().map(|n| n.into_owned())).collect();
-    let mut sound_set = |dir: &str| -> Result<BTreeMap<i16, Sound>> {
-        let mut set = BTreeMap::new();
-        for name in names.iter().filter(|n| n.starts_with(&format!("{dir}/")) && n.ends_with(".wav")) {
-            let id: i16 = name[dir.len() + 1..name.len() - 4].parse().map_err(|_| corrupt(format!("{name}: bad name")))?;
-            let mut f = zip.by_name(name).map_err(|e| corrupt(e.to_string()))?;
-            let mut d = Vec::new();
-            f.read_to_end(&mut d).map_err(|e| corrupt(format!("{name}: {e}")))?;
-            set.insert(id, unwav(&d).ok_or_else(|| corrupt(format!("{name}: not an 8-bit mono WAV")))?);
-        }
-        Ok(set)
-    };
-    let sounds = sound_set("sounds")?;
-    let world_sounds = sound_set("world_sounds")?;
+    let sounds = files.sounds("sounds")?;
+    let world_sounds = files.sounds("world_sounds")?;
     // the music: tunes, instruments, samples, recordings (WAV or FLAC)
     let mut music = music::Music::default();
-    for name in names.iter().filter(|n| n.starts_with("music/")) {
-        let mut f = zip.by_name(name).map_err(|e| corrupt(e.to_string()))?;
-        let mut d = Vec::new();
-        f.read_to_end(&mut d).map_err(|e| corrupt(format!("{name}: {e}")))?;
+    let music_files: Vec<String> = files.names.iter().filter(|n| n.starts_with("music/")).cloned().collect();
+    for name in music_files {
+        let d = files.get(&name)?;
         let (dir, file) = name["music/".len()..].split_once('/').unwrap_or(("", ""));
         let Some((stem, ext)) = file.rsplit_once('.') else { continue };
         let bad = || corrupt(format!("{name}: cannot read it"));
+        let text = || String::from_utf8_lossy(&d).into_owned();
         match (dir, ext) {
             ("tunes", "txt") => {
                 let id = stem.parse().map_err(|_| bad())?;
-                music.tunes.insert(id, music::parse_tune(&text(d)).ok_or_else(bad)?);
+                music.tunes.insert(id, music::parse_tune(&text()).ok_or_else(bad)?);
             }
             ("instruments", "txt") => {
-                music.instruments.insert(stem.to_string(), music::parse_instrument(&text(d)).ok_or_else(bad)?);
+                music.instruments.insert(stem.to_string(), music::parse_instrument(&text()).ok_or_else(bad)?);
             }
             ("samples", "wav") => {
                 music.samples.insert(stem.to_string(), unwav(&d).ok_or_else(bad)?);
@@ -456,11 +712,11 @@ fn unwav(d: &[u8]) -> Option<Sound> {
 }
 
 /// Texts by number, `n text` per line (UTF-8; a line break inside a text
-/// is `\r`, a backslash `\\`).
+/// is `\r` or `\n`, a backslash `\\`).
 fn texts_file(texts: &BTreeMap<i16, Vec<u8>>) -> String {
     let mut out = String::new();
     for (n, t) in texts {
-        let t = harry_core::text::mac_roman(t).replace('\\', "\\\\").replace('\r', "\\r");
+        let t = crate::escape(&harry_core::text::mac_roman(t));
         out.push_str(&format!("{n} {t}\n"));
     }
     out
@@ -471,23 +727,7 @@ fn read_texts(file: &str, name: &str) -> Result<BTreeMap<i16, Vec<u8>>> {
     for line in file.lines() {
         let (n, t) = line.split_once(' ').ok_or_else(|| corrupt(name))?;
         let n: i16 = n.parse().map_err(|_| corrupt(name))?;
-        let mut s = String::new();
-        let mut esc = false;
-        for c in t.chars() {
-            match (esc, c) {
-                (false, '\\') => esc = true,
-                (true, 'r') => {
-                    s.push('\r');
-                    esc = false;
-                }
-                (true, c) => {
-                    s.push(c);
-                    esc = false;
-                }
-                (false, c) => s.push(c),
-            }
-        }
-        texts.insert(n, harry_core::text::to_mac_roman(&s));
+        texts.insert(n, harry_core::text::to_mac_roman(&crate::unescape(t)));
     }
     Ok(texts)
 }

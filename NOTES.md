@@ -1924,6 +1924,32 @@ icons, one `HrSG` saved game): no faces, no texts of their own beyond
 - **Converter** (`harry_original::world`, `tests/world.rs`): Episode 1
   converts to the data pack's world exactly; all 54 worlds convert
   (problems reported: missing levels and pictures, odd frames).
+- **World packs** (`harry_data::pack::write_world` / `read_world`): a
+  converted world is kept as an Ouro pack (`ouro-packs/FORMAT.md`) of kind
+  `levels`: `pack.toml` (id and name from the world's, version 1.0.0,
+  author `unknown`, licence `LicenseRef-unknown` - the 1990s worlds say
+  neither), `preview.png` (640 × 480, the start of its first level) and
+  the world's files under the data pack's paths (`world.txt`,
+  `levels/NN.txt`, `tiles.txt`, `tiles/`, `world/`, `texts.txt`,
+  `world_sounds/`). Tile pictures equal to the base's of the same id are
+  left out; `read_world` takes them from the base, as the Resource
+  Manager finds them in Harry Graphics. Level pictures may be missing.
+  Limit: the pack keeps one picture per tile id, so a world whose levels
+  take the same id from Harry Graphics (set 0) and from itself would play
+  both with the first one's; the converter reports it, none of the 54
+  worlds does it. All 54 worlds write and read back unchanged and pass
+  `ouro-pack`'s checks (`tests/world.rs`).
+- **Catalogue** (`ouro-harry --catalogue`, `pack::catalogue`): the data
+  pack's files for checking fan packs; Episode 1's world pictures
+  (`world/`) are listed without a size: they are the world's, not the
+  game's, and a world pack's pictures of the same ids have other sizes
+  (4 of the 54 worlds).
+- **Texts and level names** of the worlds hold Mac Roman 0xCA (the
+  non-breaking space, *Episode 1.5 - Gateway*'s graffiti) and names
+  ending in a return (*GoofWorld*, *The New Job*): the port's Mac Roman
+  table had 0xCA as a plain space, and level files cut the return; both
+  now come back unchanged (`\r`, `\n`, `\\` in level names as in
+  `texts.txt`).
 
 ### Screen palette
 

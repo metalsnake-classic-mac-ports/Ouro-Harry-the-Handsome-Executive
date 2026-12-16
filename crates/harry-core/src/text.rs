@@ -1,7 +1,7 @@
 //! Mac Roman text.
 
 /// Characters 0x80–0xff of Mac Roman.
-const HIGH: &str = "ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü†°¢£§•¶ß®©™´¨≠ÆØ∞±≤≥¥µ∂∑∏π∫ªºΩæø¿¡¬√ƒ≈∆«»… ÀÃÕŒœ–—“”‘’÷◊ÿŸ⁄€‹›ﬁﬂ‡·‚„‰ÂÊÁËÈÍÎÏÌÓÔ\u{f8ff}ÒÚÛÙıˆ˜¯˘˙˚¸˝˛ˇ";
+const HIGH: &str = "ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü†°¢£§•¶ß®©™´¨≠ÆØ∞±≤≥¥µ∂∑∏π∫ªºΩæø¿¡¬√ƒ≈∆«»…\u{a0}ÀÃÕŒœ–—“”‘’÷◊ÿŸ⁄€‹›ﬁﬂ‡·‚„‰ÂÊÁËÈÍÎÏÌÓÔ\u{f8ff}ÒÚÛÙıˆ˜¯˘˙˚¸˝˛ˇ";
 
 pub fn mac_roman(b: &[u8]) -> String {
     let high: Vec<char> = HIGH.chars().collect();
@@ -21,5 +21,9 @@ mod tests {
     fn table_is_complete() {
         assert_eq!(super::HIGH.chars().count(), 128);
         assert_eq!(super::mac_roman(&[0xd5]), "’");
+        // 0xca is the non-breaking space, not 0x20's
+        assert_eq!(super::mac_roman(&[0xca]), "\u{a0}");
+        let every: Vec<u8> = (0..=255).collect();
+        assert_eq!(super::to_mac_roman(&super::mac_roman(&every)), every);
     }
 }

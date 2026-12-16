@@ -21,6 +21,8 @@
 //! `HARRY_SCRIPT` plays keys into the window and saves pictures
 //! (`script`; `gui-test.sh` runs a whole game that way), `OURO_PREFS`
 //! keeps the settings, records and saves in another folder;
+//! `--catalogue` prints the list of files fan packs are checked against
+//! (`harry_data::pack::catalogue`);
 //! `cargo run -p harry --example audio_probe` shows how SDL drives the
 //! audio callback.
 
@@ -309,11 +311,14 @@ Ouro Harry: Harry the Handsome Executive (Ben Spees / Ambrosia Software,
 usage: ouro-harry [DATA] [LEVEL]
        ouro-harry --screenshot OUT.bmp [LEVEL] [FRAMES]
        ouro-harry --level-map OUT.png [LEVEL] [FRAMES]
+       ouro-harry --catalogue
        ouro-harry --version | --help
 
 The game data is built in; DATA, a data pack made by ouro-harry-extract,
 replaces it (so do HARRY_DATA and ouro-harry-data.zip next to the program
-or in the current folder). LEVEL starts that level at once.
+or in the current folder). LEVEL starts that level at once. --catalogue
+prints the list of the game's files that fan packs are checked against
+(for the pack library).
 
 Keys: left / right turn, down scoots, up inches, Space kicks, Control
 selects an item, Option (Alt) uses it, 1-4 pick a weapon, Tab shows the
@@ -328,6 +333,10 @@ fn main() -> Result<()> {
     }
     if args.iter().skip(1).any(|a| a == "--help" || a == "-h") {
         println!("{HELP}");
+        return Ok(());
+    }
+    if args.get(1).map(String::as_str) == Some("--catalogue") {
+        print!("{}", harry_data::pack::catalogue(BUNDLED, env!("CARGO_PKG_VERSION"))?.to_text());
         return Ok(());
     }
     let level_map = args.get(1).map(String::as_str) == Some("--level-map");

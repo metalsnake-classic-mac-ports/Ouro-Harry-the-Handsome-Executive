@@ -10,3 +10,7 @@ repository.workspace = true
 harry-core.workspace = true
 harry-data.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+ouro-pack.workspace = true
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }

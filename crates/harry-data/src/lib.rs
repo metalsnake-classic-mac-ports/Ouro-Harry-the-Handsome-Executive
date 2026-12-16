@@ -37,7 +37,7 @@ pub struct Face {
 }
 
 /// A tile set: the foreground (8 × 8 tiles of 32 px, transparent where
-/// its mask is clear) and the background (8 × 12 tiles).
+/// the original's picture is white) and the background (8 × 12 tiles).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TileSet {
     pub foreground: Image,
@@ -257,6 +257,30 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// A text on one line of a pack file: a backslash as `\\`, line breaks as
+/// `\r` and `\n`.
+pub(crate) fn escape(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('\r', "\\r").replace('\n', "\\n")
+}
+
+/// The text `escape` wrote.
+pub(crate) fn unescape(s: &str) -> String {
+    let mut out = String::new();
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        out.push(match (c, c == '\\') {
+            (_, false) => c,
+            (_, true) => match chars.next() {
+                Some('r') => '\r',
+                Some('n') => '\n',
+                Some(other) => other,
+                None => break,
+            },
+        });
+    }
+    out
+}
+
 pub(crate) fn corrupt(s: impl Into<String>) -> Error {
     Error::Corrupt(s.into())
 }
@@ -273,5 +297,13 @@ mod tests {
         assert_eq!(p[0], [0xFF, 0xFF, 0xFF]);
         assert_eq!(p[214], [0, 0, 0x33]);
         assert_eq!(p[255], [0, 0, 0]);
+    }
+
+    #[test]
+    fn escaped_texts_come_back() {
+        for s in ["", "plain", "a\\b", "line\r", "\r\n\\r", "end\\"] {
+            assert_eq!(unescape(&escape(s)), s);
+            assert!(!escape(s).contains(['\r', '\n']));
+        }
     }
 }

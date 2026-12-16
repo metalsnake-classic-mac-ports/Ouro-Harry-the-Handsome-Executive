@@ -105,6 +105,8 @@ For testing:
 - `ouro-harry --level-map out.png [level] [frames]` draws a whole level as one
   4096 × 4096 PNG (both tile layers, the props, every sprite with its face and
   colours), after the frames (default 1).
+- `ouro-harry --catalogue` prints the list of the game's files that fan packs
+  are checked against (for the pack library).
 
 The data pack is made from the original game, Harry the Handsome
 Executive 1.0.1 (installed on a classic Mac or in SheepShaver, its files

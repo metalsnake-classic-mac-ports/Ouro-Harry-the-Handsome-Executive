@@ -121,13 +121,25 @@ pub fn convert(world: &Resources, base: &GameData) -> Result<(World, Problems), 
     }
     let picture = |id: i16| -> Option<pict::Picture> { world.get(b"PICT", id).ok().and_then(pict::decode_all) };
     let mut tile_sets = BTreeMap::new();
+    // per tile picture ("fg"/"bg", PICT id): whether the first level using
+    // it took it from the world (true) or from the base files
+    let mut sources: BTreeMap<(&str, i16), bool> = BTreeMap::new();
     for l in &levels {
         let (fg, bg) = GameData::tile_set_ids(l);
+        // a set id 0 is the default of Harry Graphics, without the world
+        let from_world = |id: i16, set: i16| set != 0 && world.get(b"PICT", id).is_ok();
+        for (side, id, set) in [("fg", fg, l.fg_set), ("bg", bg, l.bg_set)] {
+            let own = from_world(id, set);
+            // the pack keeps one picture per id: a world whose levels take
+            // the same id from both places plays with the first one's
+            if *sources.entry((side, id)).or_insert(own) != own {
+                let first = if own { "Harry Graphics'" } else { "the world's" };
+                problems.push(format!("level {}: tile picture {id} is the world's in one level and Harry Graphics' in another; the port shows {first}", l.number));
+            }
+        }
         if tile_sets.contains_key(&(fg, bg)) {
             continue;
         }
-        // a set id 0 is the default of Harry Graphics, without the world
-        let from_world = |id: i16, set: i16| set != 0 && world.get(b"PICT", id).is_ok();
         let foreground = if from_world(fg, l.fg_set) {
             Some(screen.tiles(&picture(fg).ok_or(format!("tile set PICT {fg}: cannot read it"))?))
         } else {

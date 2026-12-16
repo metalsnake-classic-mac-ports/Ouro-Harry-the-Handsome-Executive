@@ -12,3 +12,4 @@ thiserror.workspace = true
 png = "0.17"
 claxon = "0.4.3"
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
+ouro-pack.workspace = true

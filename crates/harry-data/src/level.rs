@@ -1,7 +1,7 @@
 //! Levels as text, in the data pack (`levels/NN.txt`):
 //!
 //! ```text
-//! name Lobby
+//! name Lobby                (a backslash as \\, line breaks as \r, \n)
 //! number 1
 //! own_sounds 0
 //! info <16 numbers>
@@ -36,7 +36,7 @@ fn join<T: ToString>(v: impl IntoIterator<Item = T>) -> String {
 pub fn write(l: &Level) -> String {
     let mut s = String::new();
     s.push_str("# Harry the Handsome Executive level (ouro-harry data pack)\n");
-    s.push_str(&format!("name {}\n", l.name));
+    s.push_str(&format!("name {}\n", crate::escape(&l.name)));
     s.push_str(&format!("number {}\n", l.number));
     s.push_str(&format!("own_sounds {}\n", u8::from(l.own_sounds)));
     s.push_str(&format!("info {}\n", join(l.info)));
@@ -105,7 +105,7 @@ pub fn parse(text: &str) -> Result<Level> {
         let (key, rest) = line.split_once(' ').unwrap_or((line, ""));
         let w: Vec<&str> = rest.split_whitespace().collect();
         match key {
-            "name" => l.name = rest.to_string(),
+            "name" => l.name = crate::unescape(rest),
             "number" => l.number = nums(&w, 1, key)?[0],
             "own_sounds" => l.own_sounds = nums::<u8>(&w, 1, key)?[0] != 0,
             "info" => l.info.copy_from_slice(&nums(&w, 16, key)?),

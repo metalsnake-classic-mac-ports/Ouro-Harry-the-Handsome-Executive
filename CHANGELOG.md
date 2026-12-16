@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `ouro-harry --catalogue` prints the list of the game's files that fan packs are checked
+  against (for the pack library).
+
 ### Changed
 
 - On high-resolution screens (Retina) the window is drawn at the screen's own pixels: the
