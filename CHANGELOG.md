@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On high-resolution screens (Retina) the window is drawn at the screen's own pixels: the
   picture and the texts are sharper, and whole-multiple scaling has finer steps.
 
+### Fixed
+
+- The walls and other foreground tiles of levels 5–15 look as in the original: white
+  pixels are see-through and the edges keep their coloured pixels (the port cut them with
+  the tile sets' 1-bit masks, which the game does not use).
+
 ## [0.3.0] - 2026-12-09
 
 ### Added

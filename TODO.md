@@ -4,7 +4,7 @@ Open work only; what is done is in NOTES.md, BUGS.md, CHANGELOG.md and the
 git history.
 
 ## Game
-- [ ] `IntroLevel`'s text card for levels without a title picture (needed for fan worlds)
+- [ ] `IntroLevel`'s text card for levels without a title picture (fan worlds, step 2 below)
 
 ## Rules for all ports (`../CLAUDE.md`, "How every port plays", 2026-11-12)
 - [ ] What counts as a run's time: for now from the level's start to its exit, deaths
@@ -16,12 +16,23 @@ git history.
       levels and worlds with higher limits, a config file in the format shared by the
       ports; loading from the pack library (server side later)
 - [ ] The original's own fan files as datasets (decided 2026-11-19): a custom world
-      (`Hwld`, e.g. the ~27 in the fan archive) or a replaced data file (`Hrdt`:
-      InvertedHARRY's `Harry Graphics`) added in the game library (ouro-framework) goes
-      through the extract tool's conversion and is kept as an Ouro fan dataset (its config
-      file filled from the world's info) in the settings folder; also by the extract tool
-      on the command line. Harry is the only Ouro port so far whose original took such
-      files (Quagmire, Sammy and S.C.Out had none)
+      (`Hwld`, 54 in the fan archive) or a replaced data file (`Hrdt`: InvertedHARRY's
+      `Harry Graphics`) is converted by the extract tool's code and kept as an Ouro fan
+      dataset in the settings folder; also by the extract tool on the command line.
+      Worlds are picked on a "Worlds" page of Harry's own menu (decided 2026-12-16), not
+      in the game library. Steps (findings in NOTES.md, "Custom worlds"; the converter
+      `harry_original::world` is done):
+  1. [ ] World packs: `pack::write_world` / `read_world` (an Ouro pack, `kind = "levels"`,
+         config from the world's name), `GameData::with_world`; missing level pictures
+         allowed (the original then draws the text card)
+  2. [ ] `IntroLevel`'s text card (the level's name, Helvetica 27 bold) for levels
+         without a title picture; world music and sounds over the base ones
+  3. [ ] "Worlds" page in the main menu: Episode 1 and the worlds added, "Add from a
+         file..." (also drop a file on the window); records, Continue and kept games per
+         world; fix "a copier save does not name its world" (BUGS.md)
+  4. [ ] InvertedHARRY (`Hrdt` in place of `Harry Graphics`): faces and icons over the base
+  5. [ ] Tests: all 54 worlds load and play their first level for some frames; a few
+         compared with the original in the emulator; README, CHANGELOG
 - [ ] Gamepad (rule 10, decided 2026-11-12): stick / d-pad and buttons for Harry's
       actions, set on the keys page; the menus by gamepad too. Maybe later shared by all
       ports in a common Ouro framework

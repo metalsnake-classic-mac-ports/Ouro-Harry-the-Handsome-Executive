@@ -109,32 +109,58 @@ impl Resources {
 /// A resource fork holding one resource (no name, no attributes), as the
 /// Resource Manager writes it: header, data, map.
 pub fn single(ty: &[u8; 4], id: i16, data: &[u8]) -> Vec<u8> {
-    let data_len = 4 + data.len() as u32;
+    fork(&[(*ty, id, data)])
+}
+
+/// A resource fork holding these resources (no names, no attributes).
+pub fn fork(resources: &[([u8; 4], i16, &[u8])]) -> Vec<u8> {
+    let mut types: Vec<[u8; 4]> = Vec::new();
+    for (ty, _, _) in resources {
+        if !types.contains(ty) {
+            types.push(*ty);
+        }
+    }
+    let data_len: usize = resources.iter().map(|r| 4 + r.2.len()).sum();
     // map: header copy (16), handle (4), file ref (2), attributes (2),
-    // type list and name list offsets (2 + 2), type count − 1 (2), one
-    // type (8), one reference (12)
-    let map_len = 16 + 4 + 2 + 2 + 2 + 2 + 2 + 8 + 12;
+    // type list and name list offsets (2 + 2); the type list: count − 1
+    // (2), 8 per type, then 12 per reference
+    let type_list_len = 2 + 8 * types.len() + 12 * resources.len();
+    let map_len = 28 + type_list_len;
     let head = |f: &mut Vec<u8>| {
         for v in [256, 256 + data_len, data_len, map_len] {
-            f.extend_from_slice(&v.to_be_bytes());
+            f.extend_from_slice(&(v as u32).to_be_bytes());
         }
     };
     let mut f = Vec::new();
     head(&mut f);
     f.resize(256, 0);
-    f.extend_from_slice(&(data.len() as u32).to_be_bytes());
-    f.extend_from_slice(data);
+    let mut offsets = Vec::new();
+    for (_, _, data) in resources {
+        offsets.push(f.len() - 256);
+        f.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        f.extend_from_slice(data);
+    }
     head(&mut f);
     f.extend_from_slice(&[0; 8]);
     f.extend_from_slice(&28u16.to_be_bytes());
     f.extend_from_slice(&(map_len as u16).to_be_bytes());
-    f.extend_from_slice(&0u16.to_be_bytes());
-    f.extend_from_slice(ty);
-    f.extend_from_slice(&0u16.to_be_bytes());
-    f.extend_from_slice(&10u16.to_be_bytes());
-    f.extend_from_slice(&id.to_be_bytes());
-    f.extend_from_slice(&0xffffu16.to_be_bytes());
-    f.extend_from_slice(&[0; 8]);
+    f.extend_from_slice(&(types.len() as u16).wrapping_sub(1).to_be_bytes());
+    let mut refs = Vec::new();
+    let mut ref_at = 2 + 8 * types.len();
+    for ty in &types {
+        let of_type: Vec<usize> = (0..resources.len()).filter(|&k| resources[k].0 == *ty).collect();
+        f.extend_from_slice(ty);
+        f.extend_from_slice(&(of_type.len() as u16 - 1).to_be_bytes());
+        f.extend_from_slice(&(ref_at as u16).to_be_bytes());
+        ref_at += 12 * of_type.len();
+        for k in of_type {
+            refs.extend_from_slice(&resources[k].1.to_be_bytes());
+            refs.extend_from_slice(&0xffffu16.to_be_bytes());
+            refs.extend_from_slice(&(offsets[k] as u32).to_be_bytes());
+            refs.extend_from_slice(&[0; 4]);
+        }
+    }
+    f.extend_from_slice(&refs);
     f
 }
 

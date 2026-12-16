@@ -1859,12 +1859,71 @@ scroll music, #1/#2 PICT to scroll/show after win, #3 seconds, #4 win music.
 
 ### Tile sets (PICT in the world file)
 
-Per set three PICTs: foreground colour (256 × 256 = 8 × 8 tiles of 32 px),
-its 1-bit mask at id + 1 (the editor FAQ requires mask id = colour id + 1;
-`pict.py` does not decode 1-bit pictures yet), background (256 × 384 =
-8 × 12 tiles). Episode 1: 128–154 (9 sets), story/scroll pictures 200–209
-(400 × ~1000 text), 301–315 (per level), 400. Each level names its
-foreground and background set ("Level Info" in the editor).
+Per set: foreground (256 × 256 = 8 × 8 tiles of 32 px) and background
+(256 × 384 = 8 × 12 tiles). The editor FAQ asks for a 1-bit mask at
+foreground id + 1, but the game does not read it: `LoadFGTileset` /
+`LoadBGTileset` → `LoadEncFaceSetFromPICT(id, 64 / 96, 32, 32, 8, ...)`
+draw the PICT (`GetPicture`, a missing one → "The requested ... tiles"
+dialog and `ExitToShell`) into an 8-bit GWorld of the picture's frame
+size and cut it into 32 × 32 faces with `EncodeRect`, which leaves out
+index 0 (white). So white is transparent in the foreground (and left out
+in the background too). Checked in systemless at the start of level 15
+(`sl_repro.py tiles-15`): with white transparent the walls match the
+original pixel for pixel; with the mask (the port up to 0.3.0) 439 pixels
+of set 152's walls differed (the masks of sets 131–152 clear 1–774
+coloured pixels and keep up to 415 white ones). Collisions do not use
+the tiles' pictures (the wall shapes, PICT 160). Episode 1: 128–154 (9
+sets), story/scroll pictures 200–209 (400 × ~1000 text), 301–315 (per
+level), 400. Each level names its foreground and background set ("Level
+Info" in the editor).
+
+### Custom worlds (the fan archive, 2026-12-16)
+
+The archive's `Custom Worlds` hold 54 world files (`Hwld`/`Hary`;
+unpacked with `unar -k visible -forks visible`, AppleDouble `.rsrc`
+files; `scratchpad/inventory.py`, `scratchpad/tilesets.py`). They carry
+only `Hlvl`, `Hwld`, `PICT`, `Tune` and `snd ` for the game (plus Finder
+icons, one `HrSG` saved game): no faces, no texts of their own beyond
+`Hwld` 0.
+
+- **Which file the game reads.** `OpenResourceFiles` opens `Harry
+  Graphics`, `Harry Titles`, `Harry Sounds` and `Harry Music` at start-up;
+  the world is not kept open. `SetResWorldFile` (0x10024210) opens the
+  chosen world (by name for Episode 1, by `FSSpec` for a custom one) and
+  makes it current, `RestoreResWorldFile` closes it again; between the two
+  a `GetResource` finds the world's resource first and then the start-up
+  files. Episode 1 is **not** open while a custom world plays. Callers:
+  `LoadLevelTilesets` (a set id ≠ 0; 0 loads 180 / 181 from Harry
+  Graphics without the world), `LoadLevelSounds`, `IntroLevel`'s title
+  picture, `ScrollPlot`, `Win`. `SetMusic` opens the world file the same
+  way itself before `GetResource('Tune')`.
+- **Tile sets.** Worlds mix foreground and background sets freely
+  (Episode 1 pairs 128/130, 131/133, ...; worlds use 181/128, 128/134,
+  ...). Every set id a world names is in its own file or in Harry
+  Graphics (180–182), with two exceptions: *The Legend of Zelda* uses
+  foreground 128 without its own PICT 129, so the mask is Harry Titles'
+  129 (the main menu picture); *Episode V* names 151/152, 161/162 and
+  201 which no file has (`GetPicture` fails: the level would draw with
+  the set before or nothing - untested).
+- **Levels.** The world's level count is `Hwld` +0x1c6 (`UpLevel` wins
+  past it); worlds hold up to 50 `Hlvl`s, some more than they count
+  (*PestWorld* 3 of 20) and some fewer (*EmilyWorld* counts 4 with
+  levels 1–3, *The New Job* 3 with 1–2: after the last one `UpLevel`
+  asks for a level that does not exist - untested). Ids below 1 (the
+  tutorial's −3…−1, Episode 1's −1) and past the count are never played.
+- **Pictures.** Fan PICTs are not only 8-bit pixmaps: 16-bit
+  (`DirectBitsRect`/`Rgn`, packType 3) and 32-bit ones, pictures in
+  several bands (screen-shot tools: four `DirectBitsRect` of 125 rows),
+  frames other than the set's size (259 × 259, 263 × 120, 256 × 257: the
+  GWorld is the frame, tiles past it read outside the picture; the port
+  fills white), colours outside clut 8 (`DrawPicture` maps them through
+  the inverse table). `pict::decode_all` follows every opcode and draws
+  all bands at their destination. Level pictures a world names but lacks
+  (*Andrew and Thomas's World* names Episode 1's) are skipped by
+  `IntroLevel` / `ScrollPlot` (`GetPicture` gives none).
+- **Converter** (`harry_original::world`, `tests/world.rs`): Episode 1
+  converts to the data pack's world exactly; all 54 worlds convert
+  (problems reported: missing levels and pictures, odd frames).
 
 ### Screen palette
 

@@ -79,7 +79,7 @@ pub struct GameData {
     /// their mask: 200 Harry on the map (32 × 32), 10135–10137 the meters'
     /// rounded ends (9 × 9).
     pub icons: BTreeMap<i16, Image>,
-    /// Episode 1, levels 1–15.
+    /// The world's levels (Episode 1: 1–15).
     pub levels: Vec<Level>,
     /// The world's texts (`Hwld` 0 + 0x3c9 + n · 256) by number, Mac
     /// Roman; empty ones are left out.
@@ -99,6 +99,49 @@ pub struct GameData {
     pub music: music::Music,
 }
 
+/// What a world file brings over the base files (`Hwld` 0, its `Hlvl`s,
+/// tile sets, pictures and sounds): Episode 1 in the data pack, or a
+/// custom world (`pack::write_world`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct World {
+    pub info: WorldInfo,
+    /// Levels 1 to the world's count (`Hwld` +0x1c6).
+    pub levels: Vec<Level>,
+    /// The tile sets its levels name (a set the world lacks taken from
+    /// the base files, as the Resource Manager finds it there).
+    pub tile_sets: BTreeMap<(i16, i16), TileSet>,
+    /// The levels' story pictures and title cards, the win pictures.
+    pub pictures: BTreeMap<i16, Image>,
+    pub texts: BTreeMap<i16, Vec<u8>>,
+    /// Its own sounds (levels with `own_sounds`).
+    pub sounds: BTreeMap<i16, Sound>,
+}
+
+impl GameData {
+    /// The world part of this data (Episode 1 in the data pack).
+    pub fn world_part(&self) -> World {
+        World {
+            info: self.world,
+            levels: self.levels.clone(),
+            tile_sets: self.tile_sets.clone(),
+            pictures: self.world_pictures.clone(),
+            texts: self.texts.clone(),
+            sounds: self.world_sounds.clone(),
+        }
+    }
+
+    /// This data with another world in place of its own.
+    pub fn with_world(mut self, w: World) -> GameData {
+        self.world = w.info;
+        self.levels = w.levels;
+        self.tile_sets = w.tile_sets;
+        self.world_pictures = w.pictures;
+        self.texts = w.texts;
+        self.world_sounds = w.sounds;
+        self
+    }
+}
+
 /// What the world file (`Hwld` 0) says beyond its levels; 0 = none.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WorldInfo {
@@ -115,6 +158,11 @@ pub struct WorldInfo {
     /// +0x1c4: the first level (`IntroLevel` fades the music out before
     /// any other).
     pub first_level: i16,
+}
+
+/// The world's level count (`Hwld` +0x1c6; `UpLevel` wins past it).
+pub fn level_count(hwld: &[u8]) -> i16 {
+    hwld.get(0x1c6..0x1c8).map_or(0, |b| i16::from_be_bytes([b[0], b[1]]))
 }
 
 impl WorldInfo {

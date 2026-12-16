@@ -26,16 +26,12 @@ fn picture(files: &[&Resources], id: i16) -> Result<pict::Picture, String> {
     pict::decode(data).map_err(|e| format!("PICT {id}: {e}"))
 }
 
-fn indexed(p: &pict::Picture, clut: &HashMap<[u8; 3], u8>, mask: Option<&pict::Picture>) -> Result<Image, String> {
+fn indexed(p: &pict::Picture, clut: &HashMap<[u8; 3], u8>) -> Result<Image, String> {
     let pal = p.palette.as_ref().ok_or("not an 8-bit picture")?;
     let pixels = p
         .pixels
         .iter()
-        .enumerate()
-        .map(|(n, &i)| {
-            if mask.is_some_and(|m| m.pixels[n] == 0) {
-                return Ok(None);
-            }
+        .map(|&i| {
             clut.get(&pal[i as usize]).map(|&c| Some(c)).ok_or(format!("colour {:?} is not in clut 8", pal[i as usize]))
         })
         .collect::<Result<Vec<_>, String>>()?;
@@ -65,9 +61,13 @@ fn run(dir: &Path, out: &Path, qtmi: &Path) -> Result<(), String> {
             continue;
         }
         let files = [&ep, &gfx];
-        let mask = picture(&files, fg + 1)?;
-        let foreground = indexed(&picture(&files, fg)?, &clut, Some(&mask))?;
-        let background = indexed(&picture(&files, bg)?, &clut, None)?;
+        // white (index 0) is transparent: `EncodeRect` skips it; the mask
+        // PICT id + 1 is not read (NOTES.md "Tile sets")
+        let mut foreground = indexed(&picture(&files, fg)?, &clut)?;
+        for p in &mut foreground.pixels {
+            *p = p.filter(|&c| c != 0);
+        }
+        let background = indexed(&picture(&files, bg)?, &clut)?;
         tile_sets.insert((fg, bg), TileSet { foreground, background });
     }
     let mut cicns = BTreeMap::new();
@@ -77,7 +77,7 @@ fn run(dir: &Path, out: &Path, qtmi: &Path) -> Result<(), String> {
     let walls: Vec<Mask> = masks::walls(&app).map_err(|e| e.to_string())?;
     let mut pictures = BTreeMap::new();
     for id in harry_data::PICTURES {
-        pictures.insert(id, indexed(&picture(&[&titles, &gfx], id)?, &clut, None)?);
+        pictures.insert(id, indexed(&picture(&[&titles, &gfx], id)?, &clut)?);
     }
     // the icons through the screen's inverse table, as QuickDraw draws them
     let itable = harry_core::tint::inverse_table(&clut8());
@@ -106,7 +106,7 @@ fn run(dir: &Path, out: &Path, qtmi: &Path) -> Result<(), String> {
     let world_info = harry_data::WorldInfo::from_hwld(world);
     let mut world_pictures = BTreeMap::new();
     for id in world_info.picture_ids(&levels) {
-        world_pictures.insert(id, indexed(&picture(&[&ep], id)?, &clut, None).map_err(|e| format!("PICT {id}: {e}"))?);
+        world_pictures.insert(id, indexed(&picture(&[&ep], id)?, &clut).map_err(|e| format!("PICT {id}: {e}"))?);
     }
     let mut texts = BTreeMap::new();
     for n in 0..(world.len().saturating_sub(0x3c9) / 256) {

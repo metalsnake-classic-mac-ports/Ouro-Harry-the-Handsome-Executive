@@ -59,6 +59,9 @@ fn repros() -> Vec<Repro> {
         Repro { ammo: (50, 0, 0), items: &[item::STAPLE_GUN], ..r("magnets", 11, (1760, 1296)) },
         r("mg-bolts", 13, (1744, 1500)),
         r("halfpipe-left", 14, (1840, 2224)),
+        // the start of the last level: tile set 152, whose white pixels the
+        // original leaves out (NOTES.md "Tile sets")
+        r("tiles-15", 15, (1896, 2114)),
     ]
 }
 
