@@ -16,8 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   next start on. Delete removes a world (asked first); its records and saved games stay
   for when it is added again. Each world keeps its own records, Continue, timeline and
   saved game.
-- The thumbtacks some custom worlds put on the floor show (Episode 1 has none, so the port
-  lacked them); as in the original they do nothing.
+- The swarms of flies some custom worlds put over the floor show (Episode 1 has none, so
+  the port lacked them); as in the original they are decoration.
 - A custom world's levels start with their name on the title card when the world has no
   picture for it, as in the original, and its own music plays.
 - The data pack holds all of QuickTime's instruments (the custom worlds' music uses

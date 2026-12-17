@@ -1708,15 +1708,17 @@ soda can, 11999 power of the swivel (charged; fires a player shot costing
 
 ### The hazard (3001)
 
-- Thumbtacks on the floor: `InitFaces` loads cicn 3001 as HrSp 6032
+- A swarm of flies or gnats over the floor, decoration only (the user,
+  2026-12-17; the picture looks like thumbtacks): `InitFaces` loads
+  cicn 3001 as HrSp 6032
   (`_DAT_10065a18`), `GenerateSprite` adds the entry with
   `AddIdleSprite` at even h and v with that face. `SetupHazardSprite`
   (0x1003fb80): `InitSprite`, dir 0, its task and hit task, no tile
   task, hot rect (8, 8, 24, 24), face 0, `at` = pos, +0x8b = 0; the idle
-  slot keeps face 6032, so the tacks show once the sprite is active.
+  slot keeps face 6032, so the flies show once the sprite is active.
   `InitHazardSprite`, `HandleHazardSprite` and `HitHazardSprite` are
   empty, and the only test for the hazard's task is in `HitPlayerSprite`,
-  whose chain leaves it out: the tacks hurt nobody (BUGS.md). Other
+  whose chain leaves it out: the flies hurt nobody, as meant. Other
   kinds treat a hazard as any sprite they do not name (a kind-4 shot
   bursts on it). Ported in `harry_core::hazard`; `emu_kinds.py` (setup,
   frames, hit) and `emu_world.py` (a third of its cases turn level

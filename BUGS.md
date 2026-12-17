@@ -339,15 +339,6 @@ bug was watched in the original yet; "expected" is what the code says.
   autosave off and no other save this session, then Continue that save
   - it does not open the world (or opens the one saved before).
 
-- **The thumbtacks do nothing.** The hazard (object 3001) shows a scatter
-  of thumbtacks (HrSp 6032), but its task and hit task are empty and
-  `HitPlayerSprite` leaves it out: Harry rolls over them unharmed. The
-  editor offers it, so world makers placed it as a trap (5 levels of the
-  fan archive's worlds); the feature was left unfinished. Port: kept
-  (making them hurt would change those levels; a guess at the intent).
-  **See it:** needs a custom world with tacks, e.g. SwivelWorld (v.3)
-  level 1: roll over them.
-
 - **The magnets' delay carries over.** The one counter for all magnets
   (`_DAT_1006c4ac`) starts at 2 when the game launches and is never
   reset, and every magnet in reach counts it down: where the first pull

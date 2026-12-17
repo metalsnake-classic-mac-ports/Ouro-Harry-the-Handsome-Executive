@@ -1,14 +1,14 @@
-//! The hazard (3001): thumbtacks on the floor (HrSp 6032, from cicn 3001)
-//! that do nothing. `HandleHazardSprite`, `HitHazardSprite` and
-//! `InitHazardSprite` are empty, and `HitPlayerSprite` passes a hazard by
-//! (its chain ends "anything but a hazard"); no other kind asks for one.
-//! The tacks only show and take a place among the sprites: the feature
-//! was left unfinished. Episode 1 has none; 5 levels of the custom worlds
-//! do.
+//! The hazard (3001): a swarm of flies or gnats over the floor (HrSp 6032,
+//! from cicn 3001), decoration only. `HandleHazardSprite`,
+//! `HitHazardSprite` and `InitHazardSprite` are empty, and
+//! `HitPlayerSprite` passes a hazard by (its chain ends "anything but a
+//! hazard"); no other kind asks for one. The flies only show and take a
+//! place among the sprites. Episode 1 has none; 5 levels of the custom
+//! worlds do.
 
 use crate::sprite::{HitTask, Sprite, Task};
 
-/// The tacks: `InitFaces` loads cicn 3001 as HrSp 6032, and
+/// The flies: `InitFaces` loads cicn 3001 as HrSp 6032, and
 /// `GenerateSprite` gives it to `AddIdleSprite`, so the hazard shows it
 /// although its setup clears the face.
 pub const FACE: i16 = 6032;
