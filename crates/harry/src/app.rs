@@ -125,6 +125,9 @@ pub struct WorldsPage {
     browser: RefCell<Option<ouro_ui::browser::Browser>>,
     message: Option<(String, ouro_ui::Ink)>,
     previews: RefCell<HashMap<String, Option<render::Canvas>>>,
+    /// The row of a world asked to be removed (Delete; Return removes it,
+    /// any other key keeps it).
+    removing: Option<usize>,
 }
 
 impl WorldsPage {
@@ -509,7 +512,7 @@ impl<'a> App<'a> {
         let k = at.and_then(|id| worlds.iter().position(|w| w.id == id)).map_or(0, |k| k + 1);
         let mut list = ouro_ui::levels::Levels::default();
         list.select(k, SCREEN);
-        Some(MenuPage::Worlds(Box::new(WorldsPage { list, worlds, browser: RefCell::new(None), message, previews: RefCell::new(HashMap::new()) })))
+        Some(MenuPage::Worlds(Box::new(WorldsPage { list, worlds, browser: RefCell::new(None), message, previews: RefCell::new(HashMap::new()), removing: None })))
     }
 
     /// The main menu with the WORLDS page over it (fading in, the menu's
@@ -547,12 +550,36 @@ impl<'a> App<'a> {
         }
     }
 
+    /// Remove the world of row `k` of the WORLDS page: its pack goes; its
+    /// records and saves stay (adding it again brings them back).
+    fn remove_world(&mut self, k: usize) {
+        let Screen::Menu { page: Some(MenuPage::Worlds(w)), .. } = &self.screen else { return };
+        let Some(world) = k.checked_sub(1).and_then(|k| w.worlds.get(k)).cloned() else { return };
+        let message = match std::fs::remove_file(&world.file) {
+            Ok(()) => (format!("Removed: {}", world.name), ouro_ui::Ink::Accent),
+            Err(e) => {
+                eprintln!("{}: {e}", world.file.display());
+                (format!("Not removed: {e}"), ouro_ui::Ink::Accent)
+            }
+        };
+        // the row above it chosen
+        let above = (k >= 2).then(|| w.worlds[k - 2].id.clone());
+        let page = self.worlds_page(above.as_deref(), Some(message));
+        if let (Screen::Menu { page: p, .. }, Some(mut page)) = (&mut self.screen, page) {
+            if let (MenuPage::Worlds(new), true) = (&mut page, above.is_none()) {
+                new.list.select(0, SCREEN);
+            }
+            *p = Some(page);
+        }
+    }
+
     /// A row of the WORLDS page taken: another world asks the main loop for
     /// it (the game kept first), the world played closes the page, the last
     /// row opens the file chooser.
     fn take_world(&mut self, k: usize) {
         let Screen::Menu { page: page @ Some(MenuPage::Worlds(_)), .. } = &mut self.screen else { return };
         let Some(MenuPage::Worlds(w)) = page else { return };
+        w.removing = None;
         let current = self.worlds.as_ref().and_then(|p| p.current.clone());
         let chosen = match k {
             0 => None,
@@ -607,6 +634,12 @@ impl<'a> App<'a> {
             return lines;
         }
         let id = (k > 0).then(|| w.worlds[k - 1].id.clone());
+        if let Some(r) = w.removing.filter(|&r| r == k) {
+            lines.push((format!("Remove {}?", w.worlds[r - 1].name), Ink::Accent));
+            lines.push(("Return: remove it, Esc: keep it".to_string(), Ink::Normal));
+            lines.push(("(its records and saved games stay)".to_string(), Ink::Dim));
+            return lines;
+        }
         // the levels: those of the world played as the game has them, else
         // the world's records file
         let dir = crate::worlds::world_dir(&place.pref, id.as_deref());
@@ -621,6 +654,9 @@ impl<'a> App<'a> {
             lines.push(("Playing now".to_string(), Ink::Accent));
         } else {
             lines.push(("Return: play this world".to_string(), Ink::Normal));
+            if k > 0 {
+                lines.push(("Delete: remove it".to_string(), Ink::Dim));
+            }
         }
         if let Some(i) = k.checked_sub(1).and_then(|k| w.worlds.get(k)) {
             lines.push((format!("Version {}", i.version), Ink::Dim));
@@ -765,6 +801,7 @@ impl<'a> App<'a> {
         // a row of the WORLDS page taken; a file chosen or dropped to add
         let mut world_taken: Option<usize> = None;
         let mut add_file: Option<PathBuf> = None;
+        let mut world_removed: Option<usize> = None;
         let look = theme::Look { fonts: self.fonts };
         let small_width = |text: &str| ouro_ui::Theme::width(&look, ouro_ui::Role::Small, text);
         // a key or mouse button pressed now (it can end a scrolled picture;
@@ -892,6 +929,23 @@ impl<'a> App<'a> {
                         opt_event = opt_event.or(o.key(sc, mac_code(sc)));
                     }
                 }
+                // Delete on the WORLDS page: remove the world chosen (asked
+                // first; not the world played, Episode 1 or the last row)
+                Event::KeyDown { scancode: Some(Scancode::Delete | Scancode::Backspace), repeat: false, .. }
+                    if matches!(&self.screen, Screen::Menu { page: Some(MenuPage::Worlds(w)), .. } if w.browser.borrow().is_none()) =>
+                {
+                    let current = self.worlds.as_ref().and_then(|p| p.current.clone());
+                    let Screen::Menu { page: Some(MenuPage::Worlds(w)), .. } = &mut self.screen else { continue };
+                    let k = w.list.selected;
+                    if k >= 1 && k <= w.worlds.len() {
+                        if Some(&w.worlds[k - 1].id) == current.as_ref() {
+                            w.message = Some(("The world played cannot be removed".to_string(), ouro_ui::Ink::Accent));
+                        } else {
+                            w.removing = Some(k);
+                            w.message = None;
+                        }
+                    }
+                }
                 // the level selection and the timeline (over the menu or the game)
                 Event::KeyDown { scancode: Some(sc), .. }
                     if matches!(self.screen, Screen::Menu { page: Some(_), .. } | Screen::Game(Overlay::Timeline(_))) =>
@@ -911,6 +965,13 @@ impl<'a> App<'a> {
                         Screen::Menu { page: page @ Some(MenuPage::Worlds(_)), .. } => {
                             let Some(MenuPage::Worlds(w)) = page else { continue };
                             let rows = w.rows();
+                            // a removal asked: Return removes, another key keeps
+                            if let Some(r) = w.removing.take() {
+                                if k == ouro_ui::Key::Accept {
+                                    world_removed = Some(r);
+                                }
+                                continue;
+                            }
                             let browser = w.browser.get_mut();
                             match browser.as_mut().map(|b| b.key(k, SCREEN, &crate::worlds::note)) {
                                 Some(Some(ouro_ui::browser::Action::Pick(path))) => add_file = Some(path),
@@ -1007,6 +1068,9 @@ impl<'a> App<'a> {
                 }
                 _ => {}
             }
+        }
+        if let Some(k) = world_removed {
+            self.remove_world(k);
         }
         if let Some(path) = add_file {
             self.add_world(&path);
@@ -1820,7 +1884,8 @@ mod tests {
     /// The WORLDS page: W opens it on Episode 1; a world file dropped on
     /// the window is converted, kept in `packs/` and chosen; the same file
     /// again is refused; Return on it asks the main loop for that world;
-    /// Return on the world played closes the page.
+    /// Return on the world played closes the page; Delete removes a world
+    /// (asked first; not the one played).
     #[test]
     fn worlds_are_added_and_chosen() {
         let Ok(data) = harry_data::pack::read(crate::BUNDLED) else { return };
@@ -1884,6 +1949,35 @@ mod tests {
         d.press(Scancode::Return, Mod::NOMOD);
         assert_eq!(d.app.switch_world, None);
         assert_eq!(d.app.describe(), "menu");
+
+        // Delete: the world played is not removed
+        let lines_of = |d: &Driver| d.app.compose().1.into_iter().map(|l| l.text).collect::<Vec<_>>();
+        d.press(Scancode::W, Mod::NOMOD);
+        d.run(Duration::from_millis(200));
+        d.press(Scancode::Down, Mod::NOMOD);
+        d.app.worlds.as_mut().unwrap().current = Some("goofworld".into());
+        d.press(Scancode::Delete, Mod::NOMOD);
+        assert!(lines_of(&d).contains(&"The world played cannot be removed".to_string()), "{:?}", lines_of(&d));
+        d.app.worlds.as_mut().unwrap().current = None;
+        // asked first; another key keeps it
+        assert!(lines_of(&d).contains(&"Delete: remove it".to_string()));
+        d.press(Scancode::Delete, Mod::NOMOD);
+        assert!(lines_of(&d).contains(&"Remove GoofWorld?".to_string()), "{:?}", lines_of(&d));
+        dump(&d, "worlds_remove");
+        d.press(Scancode::Escape, Mod::NOMOD);
+        assert_eq!(d.app.describe(), "menu+worlds");
+        assert!(!lines_of(&d).contains(&"Remove GoofWorld?".to_string()));
+        assert_eq!(crate::worlds::installed(&crate::worlds::packs_dir(&prefs)).len(), 1);
+        // Return removes it: its pack goes, its folder stays
+        std::fs::create_dir_all(prefs.join("worlds/goofworld")).unwrap();
+        d.press(Scancode::Backspace, Mod::NOMOD);
+        d.press(Scancode::Return, Mod::NOMOD);
+        assert_eq!(d.app.switch_world, None);
+        assert!(crate::worlds::installed(&crate::worlds::packs_dir(&prefs)).is_empty());
+        assert!(prefs.join("worlds/goofworld").exists());
+        assert!(lines_of(&d).contains(&"Removed: GoofWorld".to_string()), "{:?}", lines_of(&d));
+        let Screen::Menu { page: Some(MenuPage::Worlds(w)), .. } = &d.app.screen else { unreachable!() };
+        assert_eq!((w.list.selected, w.rows()), (0, 2));
         let _ = std::fs::remove_dir_all(&prefs);
     }
 

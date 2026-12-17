@@ -22,9 +22,8 @@ git history.
       in the game library. Steps (findings in NOTES.md, "Custom worlds"; the converter
       `harry_original::world`, the world packs `pack::write_world` / `read_world`,
       the name card, the worlds' tunes and the WORLDS page are done):
-  1. [ ] Remove a world on the WORLDS page (now only by deleting its file in `packs/`)
-  2. [ ] InvertedHARRY (`Hrdt` in place of `Harry Graphics`): faces and icons over the base
-  3. [ ] Tests: all 54 worlds load and play their first level for some frames; a few
+  1. [ ] InvertedHARRY (`Hrdt` in place of `Harry Graphics`): faces and icons over the base
+  2. [ ] Tests: all 54 worlds load and play their first level for some frames; a few
          compared with the original in the emulator (also a world's tune with
          QuickTime in SheepShaver); README, CHANGELOG
 - [ ] Gamepad (rule 10, decided 2026-11-12): stick / d-pad and buttons for Harry's

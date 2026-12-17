@@ -37,7 +37,8 @@ Quit. Pick an entry with the mouse, its letter, or the arrows and Return.
 
 Worlds (W) plays the custom worlds made for the original game: "Add from a
 file..." takes a world file (or drop it on the window), and Return plays the
-world chosen. Each world keeps its own records, saved games and Continue.
+world chosen, Delete removes it. Each world keeps its own records, saved
+games and Continue.
 
 As in every Ouro port:
 - Dying costs no game: the level starts again, and the panel counts your deaths.

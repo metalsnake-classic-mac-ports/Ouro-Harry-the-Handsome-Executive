@@ -13,7 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with a picture of each world's start and how many of its levels are done. "Add from a
   file..." (or a file dropped on the window) takes a custom world of the original (the
   54 of the fan archive play) or an Ouro world pack; the world chosen is played from the
-  next start on. Each world keeps its own records, Continue, timeline and saved game.
+  next start on. Delete removes a world (asked first); its records and saved games stay
+  for when it is added again. Each world keeps its own records, Continue, timeline and
+  saved game.
 - A custom world's levels start with their name on the title card when the world has no
   picture for it, as in the original, and its own music plays.
 - The data pack holds all of QuickTime's instruments (the custom worlds' music uses

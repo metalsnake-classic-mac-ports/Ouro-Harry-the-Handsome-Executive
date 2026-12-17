@@ -1974,6 +1974,8 @@ icons, one `HrSG` saved game): no faces, no texts of their own beyond
   mixer for its sounds and tunes and builds the app again (the masks
   stay the base's). Records, Continue, snapshots and the saved game are
   in `worlds/<id>/`, Episode 1's at the top of the preference folder.
+  Delete removes a world's pack (asked first; not the world played);
+  its folder stays, so adding it again brings its records back.
 - **Texts and level names** of the worlds hold Mac Roman 0xCA (the
   non-breaking space, *Episode 1.5 - Gateway*'s graffiti) and names
   ending in a return (*GoofWorld*, *The New Job*): the port's Mac Roman
