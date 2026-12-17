@@ -36,6 +36,19 @@ pub struct Face {
     pub image: Image,
 }
 
+/// The pictures a graphics mod brings (`pack::write_mod`), by the id
+/// the data pack gives them: faces, tile pictures (foreground and
+/// background by PICT id), pictures and colour icons. Only those that
+/// differ from the data pack's go into a mod.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Graphics {
+    pub faces: BTreeMap<i16, Face>,
+    pub foreground: BTreeMap<i16, Image>,
+    pub background: BTreeMap<i16, Image>,
+    pub pictures: BTreeMap<i16, Image>,
+    pub icons: BTreeMap<i16, Image>,
+}
+
 /// A tile set: the foreground (8 × 8 tiles of 32 px, transparent where
 /// the original's picture is white) and the background (8 × 12 tiles).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -134,6 +147,33 @@ impl GameData {
             sounds: self.world_sounds.clone(),
             tunes: self.world_tunes.clone(),
         }
+    }
+
+    /// This data with a graphics mod's pictures in place of its own (as
+    /// `pack::read_with_mods` reads it; pictures it does not have are
+    /// left out).
+    pub fn with_graphics(mut self, g: &Graphics) -> GameData {
+        for (id, f) in &g.faces {
+            if let Some(old) = self.faces.get_mut(id) {
+                *old = f.clone();
+            }
+        }
+        for ((fg, bg), set) in self.tile_sets.iter_mut() {
+            if let Some(i) = g.foreground.get(fg) {
+                set.foreground = i.clone();
+            }
+            if let Some(i) = g.background.get(bg) {
+                set.background = i.clone();
+            }
+        }
+        for (mine, theirs) in [(&mut self.pictures, &g.pictures), (&mut self.icons, &g.icons)] {
+            for (id, image) in theirs {
+                if let Some(old) = mine.get_mut(id) {
+                    *old = image.clone();
+                }
+            }
+        }
+        self
     }
 
     /// This data with another world in place of its own.

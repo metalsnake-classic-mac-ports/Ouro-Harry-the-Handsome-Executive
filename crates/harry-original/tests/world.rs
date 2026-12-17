@@ -200,7 +200,7 @@ fn catalogue() -> ouro_pack::Catalogue {
 /// A world written as a world pack and read back: the same world; the pack
 /// holds only the world's own tile pictures and passes `ouro-pack`'s checks.
 fn round_trip(w: &harry_data::World, name: &str, data: &harry_data::GameData, catalogue: &ouro_pack::Catalogue) -> Result<Vec<String>, String> {
-    let manifest = pack::WorldManifest::converted(name, env!("CARGO_PKG_VERSION"));
+    let manifest = pack::Manifest::converted(name, env!("CARGO_PKG_VERSION"));
     let zip = pack::write_world(w, data, &manifest, &[0; 640 * 480 * 3]).map_err(|e| e.to_string())?;
     let mut back = pack::read_world(&zip, data).map_err(|e| e.to_string())?;
     // the pack keeps a level's decoded fields only

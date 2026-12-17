@@ -2,7 +2,7 @@
 //! uses their masks as collision regions, and a few as pictures (the
 //! meters' rounded ends).
 
-use crate::bytes::be16;
+use crate::bytes::try_be16;
 
 pub struct ColorIcon {
     pub width: usize,
@@ -14,34 +14,43 @@ pub struct ColorIcon {
     pub rgb: Vec<[u8; 3]>,
 }
 
-/// Decode a `cicn` resource (Inside Macintosh: Imaging, "Color Icon").
+/// Decode a `cicn` resource (Inside Macintosh: Imaging, "Color Icon")
+/// of the game's own files; panics on a damaged one.
 pub fn decode(d: &[u8]) -> ColorIcon {
-    let top = be16(d, 6) as i16;
-    let left = be16(d, 8) as i16;
-    let bottom = be16(d, 10) as i16;
-    let right = be16(d, 12) as i16;
-    let depth = be16(d, 32);
-    let (width, height) = ((right - left) as usize, (bottom - top) as usize);
-    let m_row = be16(d, 54) as usize;
-    let bits = &d[82..82 + m_row * height];
+    try_decode(d).expect("a damaged cicn")
+}
+
+/// Decode a `cicn` resource; none when it is damaged (any bytes are
+/// safe: a fan's graphics file may hold anything).
+pub fn try_decode(d: &[u8]) -> Option<ColorIcon> {
+    let at = |o: usize| try_be16(d, o);
+    let (top, left, bottom, right) = (at(6)? as i16, at(8)? as i16, at(10)? as i16, at(12)? as i16);
+    let depth = at(32)?;
+    let width = usize::try_from(i32::from(right) - i32::from(left)).ok()?;
+    let height = usize::try_from(i32::from(bottom) - i32::from(top)).ok()?;
+    let m_row = usize::from(at(54)?);
+    if m_row * 8 < width {
+        return None;
+    }
+    let bits = d.get(82..82 + m_row * height)?;
     let mask = (0..height)
         .flat_map(|y| (0..width).map(move |x| bits[y * m_row + x / 8] & (0x80 >> (x % 8)) != 0))
         .collect();
     // after the mask and the 1-bit icon: the colour table, then the pixels
-    let i_row = be16(d, 68) as usize;
+    let i_row = usize::from(at(68)?);
     let ct = 82 + (m_row + i_row) * height;
-    let entries = usize::from(be16(d, ct + 6)) + 1;
+    let entries = usize::from(at(ct + 6)?) + 1;
     // ColorSpecs: the pixel value, then red, green, blue
     let mut colours = vec![[0u8; 3]; 1 << depth.clamp(1, 8)];
     for k in 0..entries {
         let o = ct + 8 + 8 * k;
-        if let Some(c) = colours.get_mut(usize::from(be16(d, o))) {
-            *c = [0, 1, 2].map(|n| (be16(d, o + 2 + 2 * n) >> 8) as u8);
+        if let Some(c) = colours.get_mut(usize::from(at(o)?)) {
+            *c = [at(o + 2)?, at(o + 4)?, at(o + 6)?].map(|v| (v >> 8) as u8);
         }
     }
-    let row = (be16(d, 4) & 0x3fff) as usize;
+    let row = usize::from(at(4)? & 0x3fff);
     let px = ct + 8 + 8 * entries;
-    let depth_bits = usize::from(depth.max(1));
+    let depth_bits = usize::from(depth.clamp(1, 8));
     let rgb = (0..height)
         .flat_map(|y| (0..width).map(move |x| (y, x)))
         .map(|(y, x)| {
@@ -51,5 +60,5 @@ pub fn decode(d: &[u8]) -> ColorIcon {
             colours.get(usize::from(v)).copied().unwrap_or([0, 0, 0])
         })
         .collect();
-    ColorIcon { width, height, mask, depth, rgb }
+    Some(ColorIcon { width, height, mask, depth, rgb })
 }

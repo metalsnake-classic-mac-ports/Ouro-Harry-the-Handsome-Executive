@@ -25,7 +25,9 @@
 //! The WORLDS page (the main menu's WORLDS, or W): Episode 1 and the custom
 //! worlds added (`crate::worlds`), "Add from a file..." (or a file dropped
 //! on the window). Choosing another world asks the main loop for it
-//! (`App::switch_world`); it starts the game again with that world.
+//! (`App::switch_world`); it starts the game again with that world. The
+//! graphics mods added are listed after the worlds; Return switches one on
+//! or off (`App::switch_mods`, the game started again likewise).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -108,11 +110,15 @@ pub enum MenuPage {
 }
 
 /// Where the worlds are: the game's data without a custom world (Episode
-/// 1's), the preference folder, the world played (`None`: Episode 1).
+/// 1's, with the mods on), the data pack alone (what files are converted
+/// against), the preference folder, the world played (`None`: Episode 1),
+/// the graphics mods on (in their order).
 pub struct WorldsPlace<'a> {
     pub base: &'a GameData,
+    pub plain: &'a GameData,
     pub pref: PathBuf,
     pub current: Option<String>,
+    pub mods: Vec<String>,
 }
 
 /// The WORLDS page: its list (Episode 1, the worlds added, "Add from a
@@ -219,6 +225,9 @@ pub struct App<'a> {
     /// A world chosen on the WORLDS page (`Some(None)`: Episode 1): the main
     /// loop starts the game again with it.
     pub switch_world: Option<Option<String>>,
+    /// The graphics mods to have on, switched on the WORLDS page: the main
+    /// loop starts the game again with them.
+    pub switch_mods: Option<Vec<String>>,
 }
 
 /// Command-I (Control-I off the Mac) in the game: the options, the game
@@ -300,6 +309,7 @@ impl<'a> App<'a> {
             previews: RefCell::new(HashMap::new()),
             worlds: None,
             switch_world: None,
+            switch_mods: None,
         };
         app.screen = if direct {
             let scenes = scenes::Scenes::new(app.start_screen(), true, scenes::game_start(&app.game.level, true, &data.world));
@@ -528,7 +538,7 @@ impl<'a> App<'a> {
     /// it, saying how it went.
     fn add_world(&mut self, path: &std::path::Path) {
         let Some(place) = &self.worlds else { return };
-        let added = crate::worlds::add(path, place.base, self.assets, &crate::worlds::packs_dir(&place.pref));
+        let added = crate::worlds::add(path, place.plain, self.assets, &crate::worlds::packs_dir(&place.pref));
         let (chosen, message) = match added {
             Ok(w) => (Some(w.id.clone()), (format!("Added: {}", w.name), ouro_ui::Ink::Accent)),
             Err(e) => {
@@ -574,13 +584,26 @@ impl<'a> App<'a> {
     }
 
     /// A row of the WORLDS page taken: another world asks the main loop for
-    /// it (the game kept first), the world played closes the page, the last
-    /// row opens the file chooser.
+    /// it (the game kept first), the world played closes the page, graphics
+    /// are switched on or off (the main loop again), the last row opens the
+    /// file chooser.
     fn take_world(&mut self, k: usize) {
         let Screen::Menu { page: page @ Some(MenuPage::Worlds(_)), .. } = &mut self.screen else { return };
         let Some(MenuPage::Worlds(w)) = page else { return };
         w.removing = None;
         let current = self.worlds.as_ref().and_then(|p| p.current.clone());
+        // graphics: switched on (after the others) or off
+        if let Some(i) = k.checked_sub(1).and_then(|k| w.worlds.get(k)).filter(|i| i.is_mod()) {
+            let mut mods = self.worlds.as_ref().map(|p| p.mods.clone()).unwrap_or_default();
+            if mods.contains(&i.id) {
+                mods.retain(|m| *m != i.id);
+            } else {
+                mods.push(i.id.clone());
+            }
+            self.keep();
+            self.switch_mods = Some(mods);
+            return;
+        }
         let chosen = match k {
             0 => None,
             k if k <= w.worlds.len() => Some(w.worlds[k - 1].id.clone()),
@@ -628,16 +651,31 @@ impl<'a> App<'a> {
         let Some(place) = &self.worlds else { return lines };
         let k = w.list.selected;
         if k > w.worlds.len() {
-            lines.push(("Return: choose a file, a world of the".to_string(), Ink::Normal));
-            lines.push(("original or a world pack (or drop".to_string(), Ink::Normal));
-            lines.push(("it on the window).".to_string(), Ink::Normal));
+            lines.push(("Return: choose a file - a world or".to_string(), Ink::Normal));
+            lines.push(("graphics of the original, or a pack".to_string(), Ink::Normal));
+            lines.push(("(or drop it on the window).".to_string(), Ink::Normal));
             return lines;
         }
         let id = (k > 0).then(|| w.worlds[k - 1].id.clone());
+        let graphics = k > 0 && w.worlds[k - 1].is_mod();
         if let Some(r) = w.removing.filter(|&r| r == k) {
             lines.push((format!("Remove {}?", w.worlds[r - 1].name), Ink::Accent));
             lines.push(("Return: remove it, Esc: keep it".to_string(), Ink::Normal));
-            lines.push(("(its records and saved games stay)".to_string(), Ink::Dim));
+            if !graphics {
+                lines.push(("(its records and saved games stay)".to_string(), Ink::Dim));
+            }
+            return lines;
+        }
+        if graphics {
+            let i = &w.worlds[k - 1];
+            lines.push(("Graphics over every world".to_string(), Ink::Normal));
+            if place.mods.contains(&i.id) {
+                lines.push(("On - Return: switch it off".to_string(), Ink::Accent));
+            } else {
+                lines.push(("Off - Return: switch it on".to_string(), Ink::Normal));
+                lines.push(("Delete: remove it".to_string(), Ink::Dim));
+            }
+            lines.push((format!("Version {}", i.version), Ink::Dim));
             return lines;
         }
         // the levels: those of the world played as the game has them, else
@@ -935,11 +973,15 @@ impl<'a> App<'a> {
                     if matches!(&self.screen, Screen::Menu { page: Some(MenuPage::Worlds(w)), .. } if w.browser.borrow().is_none()) =>
                 {
                     let current = self.worlds.as_ref().and_then(|p| p.current.clone());
+                    let on = self.worlds.as_ref().map(|p| p.mods.clone()).unwrap_or_default();
                     let Screen::Menu { page: Some(MenuPage::Worlds(w)), .. } = &mut self.screen else { continue };
                     let k = w.list.selected;
                     if k >= 1 && k <= w.worlds.len() {
-                        if Some(&w.worlds[k - 1].id) == current.as_ref() {
+                        let i = &w.worlds[k - 1];
+                        if Some(&i.id) == current.as_ref() {
                             w.message = Some(("The world played cannot be removed".to_string(), ouro_ui::Ink::Accent));
+                        } else if i.is_mod() && on.contains(&i.id) {
+                            w.message = Some(("Switch it off to remove it".to_string(), ouro_ui::Ink::Accent));
                         } else {
                             w.removing = Some(k);
                             w.message = None;
@@ -1394,11 +1436,18 @@ impl<'a> App<'a> {
                         }
                         let current = self.worlds.as_ref().and_then(|p| p.current.as_deref());
                         let mut rows = vec![ouro_ui::levels::Row { number: None, name: "Episode 1".into(), done: current.is_none(), locked: false }];
-                        rows.extend(w.worlds.iter().map(|i| ouro_ui::levels::Row { number: None, name: i.name.clone(), done: current == Some(i.id.as_str()), locked: false }));
+                        let on = self.worlds.as_ref().map(|p| p.mods.clone()).unwrap_or_default();
+                        rows.extend(w.worlds.iter().map(|i| {
+                            if i.is_mod() {
+                                ouro_ui::levels::Row { number: None, name: format!("Graphics: {}", i.name), done: on.contains(&i.id), locked: false }
+                            } else {
+                                ouro_ui::levels::Row { number: None, name: i.name.clone(), done: current == Some(i.id.as_str()), locked: false }
+                            }
+                        }));
                         rows.push(ouro_ui::levels::Row { number: None, name: "Add from a file...".into(), done: false, locked: false });
                         let preview = self.world_preview(w);
                         let details = self.world_details(w);
-                        let l = w.list.draw(&look, &mut c, SCREEN, "Worlds", &rows, &details, |c, r| match &preview {
+                        let l = w.list.draw(&look, &mut c, SCREEN, "Worlds & Graphics", &rows, &details, |c, r| match &preview {
                             Some(p) => theme::scaled_into(c, r, p),
                             None => c.fill(r.left, r.top, r.right - r.left, r.bottom - r.top, 255),
                         });
@@ -1905,7 +1954,7 @@ mod tests {
         let settings = options::Settings { start_up_seen: true, ..Default::default() };
         let save = Some(prefs.join("Harry Save.hrsg"));
         let mut app = App::new(&data, &assets, &fonts, settings, None, save, audio::Mixer::silent(&data), game, 0, false, t0);
-        app.worlds = Some(WorldsPlace { base: &data, pref: prefs.clone(), current: None });
+        app.worlds = Some(WorldsPlace { base: &data, plain: &data, pref: prefs.clone(), current: None, mods: Vec::new() });
         let mut d = Driver { app, now: t0, input: Input::default(), steps: 0 };
         d.run(Duration::from_secs(3));
         d.press(Scancode::W, Mod::NOMOD);
@@ -1978,6 +2027,38 @@ mod tests {
         assert!(lines_of(&d).contains(&"Removed: GoofWorld".to_string()), "{:?}", lines_of(&d));
         let Screen::Menu { page: Some(MenuPage::Worlds(w)), .. } = &d.app.screen else { unreachable!() };
         assert_eq!((w.list.selected, w.rows()), (0, 2));
+
+        // InvertedHARRY's Harry Graphics: a graphics mod, named after its
+        // folder, listed after the worlds; Return switches it on
+        let gfx = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../re/work/x/inverted/Inverted Harry ƒ/Harry Graphics.rsrc");
+        if gfx.exists() {
+            d.step(vec![drop(&gfx)]);
+            assert!(lines_of(&d).contains(&"Added: Inverted Harry".to_string()), "{:?}", lines_of(&d));
+            assert!(lines_of(&d).contains(&"Off - Return: switch it on".to_string()), "{:?}", lines_of(&d));
+            let (_, lines, _) = d.app.compose();
+            assert!(lines.iter().any(|l| l.text == "Graphics: Inverted Harry"), "{lines:?}");
+            assert!(lines.iter().any(|l| l.text == "Worlds & Graphics"), "{lines:?}");
+            dump(&d, "worlds_graphics_added");
+            d.press(Scancode::Return, Mod::NOMOD);
+            assert_eq!(d.app.switch_mods.take(), Some(vec!["inverted-harry".to_string()]));
+            // on: not removed; Return asks to switch it off
+            d.app.worlds.as_mut().unwrap().mods = vec!["inverted-harry".into()];
+            d.press(Scancode::Delete, Mod::NOMOD);
+            assert!(lines_of(&d).contains(&"Switch it off to remove it".to_string()), "{:?}", lines_of(&d));
+            d.press(Scancode::Return, Mod::NOMOD);
+            assert_eq!(d.app.switch_mods.take(), Some(Vec::new()));
+            // off: removed
+            d.app.worlds.as_mut().unwrap().mods = Vec::new();
+            d.press(Scancode::Delete, Mod::NOMOD);
+            d.press(Scancode::Return, Mod::NOMOD);
+            assert!(crate::worlds::installed(&crate::worlds::packs_dir(&prefs)).is_empty());
+            // the game's own graphics change nothing: refused
+            let orig = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../re/work/installed/Harry Graphics.bin");
+            if orig.exists() {
+                d.step(vec![drop(&orig)]);
+                assert!(lines_of(&d).contains(&"Not added: the game's own graphics: nothing to change".to_string()), "{:?}", lines_of(&d));
+            }
+        }
         let _ = std::fs::remove_dir_all(&prefs);
     }
 

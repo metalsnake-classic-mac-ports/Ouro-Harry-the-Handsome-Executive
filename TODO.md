@@ -21,11 +21,8 @@ git history.
       Worlds are picked on a "Worlds" page of Harry's own menu (decided 2026-12-16), not
       in the game library. Steps (findings in NOTES.md, "Custom worlds"; the converter
       `harry_original::world`, the world packs `pack::write_world` / `read_world`,
-      the name card, the worlds' tunes and the WORLDS page are done):
-  1. [ ] InvertedHARRY's `Harry Graphics` (`Hrdt`): its faces and icons over the base, as a
-         graphics mod (a pack of kind `mod`; `worlds::install` refuses mods so far). Its
-         `Episode 1` already adds as a world on the WORLDS page (4 background sets are
-         shorter than 384 rows, reported) and plays with inverted tiles
+      the name card, the worlds' tunes, the WORLDS page and graphics mods are done):
+  1. [ ] The extract tool converts a world or graphics file on the command line too
   2. [ ] A few worlds compared with the original in the emulator (also a world's tune
          with QuickTime in SheepShaver)
 - [ ] Gamepad (rule 10, decided 2026-11-12): stick / d-pad and buttons for Harry's

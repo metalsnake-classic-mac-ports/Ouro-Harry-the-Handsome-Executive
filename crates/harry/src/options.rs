@@ -47,6 +47,8 @@ pub struct Settings {
     /// The world played: an added world's id, none for Episode 1 (the
     /// WORLDS page).
     pub world: Option<String>,
+    /// The graphics mods on, in their order (a later one wins).
+    pub mods: Vec<String>,
 }
 
 impl Default for Settings {
@@ -65,6 +67,7 @@ impl Default for Settings {
             start_up: false,
             start_up_seen: false,
             world: None,
+            mods: Vec::new(),
         }
     }
 }
@@ -153,6 +156,7 @@ impl Settings {
                 "start_up" => s.start_up = n == 1,
                 "start_up_seen" => s.start_up_seen = n == 1,
                 "world" => s.world = Some(v.trim().to_string()).filter(|w| !w.is_empty()),
+                "mods" => s.mods = v.split_whitespace().map(str::to_string).collect(),
                 "fullscreen_key" => {
                     if let Some(sc) = Scancode::from_name(v.trim()) {
                         s.fullscreen_key = sc;
@@ -192,6 +196,9 @@ impl Settings {
         out.push_str(&format!("pause_key {}\n", self.pause_key.name()));
         if let Some(w) = &self.world {
             out.push_str(&format!("world {w}\n"));
+        }
+        if !self.mods.is_empty() {
+            out.push_str(&format!("mods {}\n", self.mods.join(" ")));
         }
         let mut b = self.clone();
         for (k, name) in ACTIONS.iter().enumerate() {
@@ -374,6 +381,7 @@ impl Screen {
                     pause_key: s.pause_key,
                     start_up_seen: s.start_up_seen,
                     world: s.world.clone(),
+                    mods: s.mods.clone(),
                     ..d
                 };
             }
@@ -456,6 +464,7 @@ mod tests {
             fullscreen_key: Scancode::F10,
             pause_key: Scancode::Pause,
             world: Some("custom-world".into()),
+            mods: vec!["inverted-harry".into(), "smooth".into()],
             ..Default::default()
         };
         s.bindings.kick = 0x24;

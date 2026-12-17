@@ -1980,6 +1980,23 @@ icons, one `HrSG` saved game): no faces, no texts of their own beyond
   (`world/`) are listed without a size: they are the world's, not the
   game's, and a world pack's pictures of the same ids have other sizes
   (4 of the 54 worlds).
+- **Graphics mods** (2026-12-17; `harry_original::graphics`,
+  `pack::write_mod` / `read_with_mods`). InvertedHARRY's `Harry
+  Graphics` differs from the original's in two resources only: PICT 180
+  and 181, the default tile sets, inverted and in direct colour (180 is
+  256 × 352, filled up to 384 as the worlds' short sets); its faces,
+  icons and masks are the original's - Harry's sprites stay as they are
+  in the original too. Its `Episode 1` (a world) inverts the other sets.
+  A graphics file converts to the data pack's pictures it has (faces,
+  tile sets, pictures, colour icons; through the screen's inverse table
+  when not 8-bit), and a mod keeps those that differ; the original's own
+  file gives none (`tests/graphics.rs`). Mods lie over the data pack file
+  by file (a later one wins); worlds lie over that. The collision masks
+  and the faces' rects stay the data pack's: a mod cannot change the
+  game. A file of the original is a graphics file when it has faces
+  (`HrSp`) and no world; it is named after its folder when it is called
+  `Harry Graphics`. The decoders of `cicn` and `HrSp` read any bytes
+  without a fault now (a damaged graphics file converts, with problems).
 - **The WORLDS page** (`ouro-harry`: `worlds.rs`, `app.rs`). A file
   added (the chooser or dropped on the window) is an Ouro world pack
   (checked against the catalogue, copied) or a world file of the
@@ -2875,5 +2892,12 @@ Where the port deliberately differs from the original (the game logic in
   its own folder, lists the worlds on the main menu's WORLDS page,
   remembers the one played, and keeps records, Continue, snapshots and
   the saved game per world (Custom worlds, "The WORLDS page").
+- **Graphics mods.** The original's graphics are replaced by replacing
+  the file `Harry Graphics` (InvertedHARRY), one at a time and for every
+  world. The port keeps the original's file untouched, converts a
+  replaced one into a graphics mod and switches mods on and off on the
+  WORLDS page; several can be on (a later one wins). A mod changes only
+  what is drawn: the collision masks and faces' rects are the data
+  pack's (Custom worlds, "Graphics mods").
 - **Registration.** The port plays as registered; the shareware limit
   after level 5 (`LevelLimit`) is left out.

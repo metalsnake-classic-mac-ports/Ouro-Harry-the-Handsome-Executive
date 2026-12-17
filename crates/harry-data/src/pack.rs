@@ -32,6 +32,14 @@
 //! `levels/`, `tiles.txt`, `tiles/` - only those not the base's -,
 //! `world/`, `texts.txt`, `world_sounds/`) and its own tunes in
 //! `music/tunes/` (their instruments are the data pack's).
+//!
+//! A **graphics mod** (`write_mod`) is an Ouro pack of kind `mod`:
+//! `pack.toml`, `preview.png` and the pictures it changes under the data
+//! pack's paths (`faces/`, `tiles/`, `pictures/`, `icons/`; `faces.txt`
+//! whole when a face's rects change). `read_with_mods` lays mods over the
+//! data pack file by file, the last one first. A mod never changes the
+//! game: the collision masks and face rects the game routines use are the
+//! data pack's (the frontend takes them from it alone).
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Cursor, Read, Write};
@@ -40,7 +48,7 @@ use harry_core::mask::Mask;
 use zip::write::SimpleFileOptions;
 
 use crate::music;
-use crate::{Face, GameData, Image, MaskImages, Result, Sound, TileSet, World, WorldInfo, clut8, corrupt, level};
+use crate::{Face, GameData, Graphics, Image, MaskImages, Result, Sound, TileSet, World, WorldInfo, clut8, corrupt, level};
 
 /// The first line of `pack.txt`.
 pub const FORMAT: &str = "Harry the Handsome Executive data pack 8";
@@ -238,10 +246,81 @@ fn tile_pictures(data: &GameData) -> (BTreeMap<i16, &Image>, BTreeMap<i16, &Imag
     (foregrounds, backgrounds)
 }
 
-/// What a world pack's `pack.toml` says: the Ouro pack manifest
-/// (`ouro-packs/FORMAT.md`), kind `levels`.
+/// The data pack's files a graphics mod changes (path, bytes): each
+/// picture of `graphics` that differs from `base`'s of the same id, and
+/// `faces.txt` (all faces) when a face's rects differ. Pictures the data
+/// pack does not have are left out (the game would not load them).
+pub fn mod_files(graphics: &Graphics, base: &GameData) -> Vec<(String, Vec<u8>)> {
+    let mut files = Vec::new();
+    let mut rects_changed = false;
+    for (id, face) in &graphics.faces {
+        let Some(old) = base.faces.get(id) else { continue };
+        if old.image != face.image {
+            files.push((format!("faces/{id}.png"), image_png(&face.image)));
+        }
+        rects_changed |= (old.bounds, old.rect2) != (face.bounds, face.rect2);
+    }
+    if rects_changed {
+        let mut text = String::new();
+        for (id, old) in &base.faces {
+            let f = graphics.faces.get(id).unwrap_or(old);
+            let (b, r) = (f.bounds, f.rect2);
+            text.push_str(&format!("{id} {} {} {} {} {} {} {} {}\n", b[0], b[1], b[2], b[3], r[0], r[1], r[2], r[3]));
+        }
+        files.push(("faces.txt".to_string(), text.into_bytes()));
+    }
+    let (base_fg, base_bg) = tile_pictures(base);
+    for (kind, mine, theirs) in [("fg", &graphics.foreground, &base_fg), ("bg", &graphics.background, &base_bg)] {
+        for (id, image) in mine {
+            if theirs.get(id).is_some_and(|old| *old != image) {
+                files.push((format!("tiles/{kind}_{id}.png"), image_png(image)));
+            }
+        }
+    }
+    for (dir, mine, theirs) in [("pictures", &graphics.pictures, &base.pictures), ("icons", &graphics.icons, &base.icons)] {
+        for (id, image) in mine {
+            if theirs.get(id).is_some_and(|old| old != image) {
+                files.push((format!("{dir}/{id}.png"), image_png(image)));
+            }
+        }
+    }
+    files
+}
+
+/// A graphics mod (the bytes of the zip): an Ouro pack of kind `mod` with
+/// `mod_files` and `preview.png` (`preview`: RGB, 640 × 480). An error when
+/// it would change nothing.
+pub fn write_mod(graphics: &Graphics, base: &GameData, manifest: &Manifest, preview: &[u8]) -> Result<Vec<u8>> {
+    if preview.len() != 640 * 480 * 3 {
+        return Err(corrupt("the preview is not 640 × 480 RGB"));
+    }
+    if manifest.kind != ouro_pack::Kind::Mod {
+        return Err(corrupt("a mod's manifest has kind mod"));
+    }
+    let files = mod_files(graphics, base);
+    if files.is_empty() {
+        return Err(corrupt("it changes none of the game's pictures"));
+    }
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let mut put = |name: &str, bytes: &[u8]| -> Result<()> {
+        zip.start_file(name, SimpleFileOptions::default()).map_err(|e| corrupt(e.to_string()))?;
+        zip.write_all(bytes).map_err(|e| corrupt(e.to_string()))
+    };
+    put("pack.toml", manifest.toml().as_bytes())?;
+    put("preview.png", &encode_png(640, 480, png::ColorType::Rgb, preview))?;
+    for (name, bytes) in &files {
+        put(name, bytes)?;
+    }
+    let cursor = zip.finish().map_err(|e| corrupt(e.to_string()))?;
+    Ok(cursor.into_inner())
+}
+
+/// What a world pack's or a mod's `pack.toml` says: the Ouro pack
+/// manifest (`ouro-packs/FORMAT.md`).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WorldManifest {
+pub struct Manifest {
+    /// `levels` (a world) or `mod` (graphics)
+    pub kind: ouro_pack::Kind,
     /// a-z, 0-9 and '-', 3 to 40 characters (see [`pack_id`])
     pub id: String,
     pub name: String,
@@ -254,11 +333,12 @@ pub struct WorldManifest {
     pub port: String,
 }
 
-impl WorldManifest {
+impl Manifest {
     /// The manifest of a world converted from a world file of the original
     /// era: its name from the file's, author and licence not known.
-    pub fn converted(name: &str, port_version: &str) -> WorldManifest {
-        WorldManifest {
+    pub fn converted(name: &str, port_version: &str) -> Manifest {
+        Manifest {
+            kind: ouro_pack::Kind::Levels,
             id: pack_id(name),
             name: name.chars().take(60).collect::<String>().trim().to_string(),
             version: "1.0.0".into(),
@@ -270,11 +350,25 @@ impl WorldManifest {
         }
     }
 
+    /// The manifest of a graphics mod converted from a graphics file of
+    /// the original era (a `Harry Graphics` replaced).
+    pub fn converted_mod(name: &str, port_version: &str) -> Manifest {
+        Manifest {
+            kind: ouro_pack::Kind::Mod,
+            description: format!("The graphics \"{name}\", converted from its graphics file."),
+            ..Manifest::converted(name, port_version)
+        }
+    }
+
     /// The `pack.toml` text.
     pub fn toml(&self) -> String {
+        let kind = match self.kind {
+            ouro_pack::Kind::Levels => "levels",
+            ouro_pack::Kind::Mod => "mod",
+        };
         let authors: Vec<String> = self.authors.iter().map(|a| toml_string(a)).collect();
         format!(
-            "format = 1\nid = {}\nname = {}\nversion = {}\nkind = \"levels\"\nauthors = [{}]\nlicence = {}\ndescription = {}\n\n[game]\nid = \"harry\"\nport = {}\n",
+            "format = 1\nid = {}\nname = {}\nversion = {}\nkind = \"{kind}\"\nauthors = [{}]\nlicence = {}\ndescription = {}\n\n[game]\nid = \"harry\"\nport = {}\n",
             toml_string(&self.id),
             toml_string(&self.name),
             toml_string(&self.version),
@@ -337,7 +431,7 @@ pub fn pack_id(name: &str) -> String {
 /// Tile pictures the same as `base`'s of the same id are left out: the
 /// pack holds only what the world brings, and `read_world` takes the rest
 /// from the base files, as the original's Resource Manager does.
-pub fn write_world(world: &World, base: &GameData, manifest: &WorldManifest, preview: &[u8]) -> Result<Vec<u8>> {
+pub fn write_world(world: &World, base: &GameData, manifest: &Manifest, preview: &[u8]) -> Result<Vec<u8>> {
     if preview.len() != 640 * 480 * 3 {
         return Err(corrupt("the preview is not 640 × 480 RGB"));
     }
@@ -403,6 +497,8 @@ pub fn read_world(bytes: &[u8], base: &GameData) -> Result<World> {
 /// A zip's files, read by name.
 struct Files {
     zip: zip::ZipArchive<Cursor<Vec<u8>>>,
+    /// Mods over it: a file is taken from the last one that has it.
+    mods: Vec<zip::ZipArchive<Cursor<Vec<u8>>>>,
     names: Vec<String>,
 }
 
@@ -410,12 +506,28 @@ impl Files {
     fn new(bytes: &[u8]) -> Result<Files> {
         let zip = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).map_err(|e| corrupt(e.to_string()))?;
         let names = zip.file_names().filter_map(|n| n.ok().map(|n| n.into_owned())).collect();
-        Ok(Files { zip, names })
+        Ok(Files { zip, mods: Vec::new(), names })
+    }
+
+    /// Lay a mod over the files.
+    fn add_mod(&mut self, bytes: &[u8]) -> Result<()> {
+        let zip = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).map_err(|e| corrupt(format!("a mod: {e}")))?;
+        for name in zip.file_names().filter_map(|n| n.ok().map(|n| n.into_owned())) {
+            if !self.names.contains(&name) {
+                self.names.push(name);
+            }
+        }
+        self.mods.push(zip);
+        Ok(())
     }
 
     /// A file that may be missing.
     fn optional(&mut self, name: &str) -> Result<Option<Vec<u8>>> {
-        let Ok(mut f) = self.zip.by_name(name) else { return Ok(None) };
+        let zip = match self.mods.iter_mut().rev().find(|m| m.index_for_name(name).is_some()) {
+            Some(m) => m,
+            None => &mut self.zip,
+        };
+        let Ok(mut f) = zip.by_name(name) else { return Ok(None) };
         let mut d = Vec::new();
         f.read_to_end(&mut d).map_err(|e| corrupt(format!("{name}: {e}")))?;
         Ok(Some(d))
@@ -511,7 +623,16 @@ pub fn is_pack(bytes: &[u8]) -> bool {
 
 /// Read a pack (the bytes of the zip file).
 pub fn read(bytes: &[u8]) -> Result<GameData> {
+    read_with_mods(bytes, &[])
+}
+
+/// The data pack with graphics mods over it (`write_mod`), file by file:
+/// a file of a later mod wins.
+pub fn read_with_mods(bytes: &[u8], mods: &[Vec<u8>]) -> Result<GameData> {
     let mut files = Files::new(bytes)?;
+    for m in mods {
+        files.add_mod(m)?;
+    }
     if !files.text("pack.txt")?.starts_with(FORMAT) {
         return Err(corrupt(format!("pack.txt does not start with {FORMAT:?}")));
     }

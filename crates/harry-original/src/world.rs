@@ -16,8 +16,8 @@ use crate::{hlvl, pict, qtma, snd};
 
 /// A foreground tile set's size (8 × 8 tiles of 32 px) and a background's
 /// (8 × 12).
-const FG_SIZE: (usize, usize) = (256, 256);
-const BG_SIZE: (usize, usize) = (256, 384);
+pub(crate) const FG_SIZE: (usize, usize) = (256, 256);
+pub(crate) const BG_SIZE: (usize, usize) = (256, 384);
 
 /// The resource fork of a world file as it may come: AppleDouble (`unar
 /// -forks visible`, a `._` file), MacBinary, or the bare fork.
@@ -48,18 +48,18 @@ pub type Problems = Vec<String>;
 
 /// The screen's colours: exact ones by table, others through the inverse
 /// table.
-struct Screen {
+pub(crate) struct Screen {
     exact: HashMap<[u8; 3], u8>,
     itable: Vec<u8>,
 }
 
 impl Screen {
-    fn new() -> Screen {
+    pub(crate) fn new() -> Screen {
         let clut = clut8();
         Screen { exact: clut.iter().enumerate().map(|(i, c)| (*c, i as u8)).collect(), itable: harry_core::tint::inverse_table(&clut) }
     }
 
-    fn index(&self, rgb: [u8; 3]) -> u8 {
+    pub(crate) fn index(&self, rgb: [u8; 3]) -> u8 {
         self.exact.get(&rgb).copied().unwrap_or_else(|| harry_core::tint::color2index(&self.itable, rgb.map(|v| u16::from(v) * 0x101)))
     }
 
@@ -77,18 +77,18 @@ impl Screen {
 
     /// Foreground tiles: white (index 0) is transparent, as `EncodeRect`
     /// skips it (the mask PICT id + 1 the editor makes is not read).
-    fn tiles(&self, p: &pict::Picture) -> Image {
+    pub(crate) fn tiles(&self, p: &pict::Picture) -> Image {
         Image { width: p.width, height: p.height, pixels: self.pixels(p).into_iter().map(|c| (c != 0).then_some(c)).collect() }
     }
 
     /// An opaque picture.
-    fn image(&self, p: &pict::Picture) -> Image {
+    pub(crate) fn image(&self, p: &pict::Picture) -> Image {
         Image { width: p.width, height: p.height, pixels: self.pixels(p).into_iter().map(Some).collect() }
     }
 }
 
 /// `image` cut or filled up to `size` (with `fill`), from its top left.
-fn fitted(image: Image, size: (usize, usize), fill: Option<u8>) -> Image {
+pub(crate) fn fitted(image: Image, size: (usize, usize), fill: Option<u8>) -> Image {
     if (image.width, image.height) == size {
         return image;
     }

@@ -4,6 +4,7 @@
 
 pub mod bytes;
 pub mod cicn;
+pub mod graphics;
 pub mod hlvl;
 pub mod hrsp;
 pub mod masks;

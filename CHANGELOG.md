@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   saved game.
 - The swarms of flies some custom worlds put over the floor show (Episode 1 has none, so
   the port lacked them); as in the original they are decoration.
+- Graphics mods: a replaced `Harry Graphics` of the original (InvertedHARRY's) or an Ouro
+  graphics pack is added on the page too (now "Worlds & Graphics") and switched on or off
+  there; it changes the pictures of every world, never how the game plays.
 - A custom world's levels start with their name on the title card when the world has no
   picture for it, as in the original, and its own music plays.
 - The data pack holds all of QuickTime's instruments (the custom worlds' music uses

@@ -25,8 +25,10 @@ pub fn decode(d: &[u8]) -> Result<Face, BadFace> {
     }
     let bounds = [be16s(d, 0), be16s(d, 2), be16s(d, 4), be16s(d, 6)];
     let rect2 = [be16s(d, 8), be16s(d, 10), be16s(d, 12), be16s(d, 14)];
-    let width = (bounds[3] - bounds[1]) as usize;
-    let height = (bounds[2] - bounds[0]) as usize;
+    // (a fan's file may hold anything: no sizes below 0 or past 4096)
+    let size = |from: i16, to: i16| usize::try_from(i32::from(to) - i32::from(from)).ok().filter(|&n| n <= 4096).ok_or(BadFace("bad bounds"));
+    let width = size(bounds[1], bounds[3])?;
+    let height = size(bounds[0], bounds[2])?;
     let mut pixels = vec![None; width * height];
     let mut row: Option<usize> = None;
     let mut x = 0;

@@ -1,6 +1,9 @@
 //! The worlds the game plays: Episode 1 (the data pack's) and the custom
 //! worlds added (the original's `Hwld` files of the fan archive, decided
-//! 2026-11-19 / 2026-12-16), chosen on the main menu's WORLDS page.
+//! 2026-11-19 / 2026-12-16), chosen on the main menu's WORLDS page; and
+//! the graphics mods added there and switched on or off (a replaced
+//! `Harry Graphics` of the original, such as InvertedHARRY's, converted;
+//! decided 2026-12-17).
 //!
 //! A world is kept as a world pack (`harry_data::pack::write_world`, an
 //! Ouro pack of kind `levels`) in the preference folder's `packs/`, as
@@ -28,8 +31,16 @@ pub struct Installed {
     pub id: String,
     pub name: String,
     pub version: ouro_pack::semver::Version,
+    /// A world (`Levels`) or graphics (`Mod`)
+    pub kind: ouro_pack::Kind,
     /// Its levels (`levels/NN.txt` in the pack).
     pub levels: usize,
+}
+
+impl Installed {
+    pub fn is_mod(&self) -> bool {
+        self.kind == ouro_pack::Kind::Mod
+    }
 }
 
 /// Where the worlds' packs are kept.
@@ -50,7 +61,7 @@ pub fn world_dir(pref: &Path, id: Option<&str>) -> PathBuf {
 /// zip's directory and the manifest are read).
 fn manifest_of(path: &Path) -> Option<ouro_pack::Manifest> {
     let m = ouro_pack::read_manifest(std::fs::File::open(path).ok()?).ok()?;
-    (m.game == "harry" && m.kind == ouro_pack::Kind::Levels).then_some(m)
+    (m.game == "harry").then_some(m)
 }
 
 /// How many levels a world pack has (from the zip's directory).
@@ -75,11 +86,27 @@ pub fn installed(dir: &Path) -> Vec<Installed> {
         .flatten()
         .filter_map(|e| {
             let m = manifest_of(&e.path())?;
-            Some(Installed { file: e.path(), id: m.id, name: m.name, version: m.version, levels: level_count(&e.path()) })
+            Some(Installed { file: e.path(), id: m.id, name: m.name, version: m.version, kind: m.kind, levels: level_count(&e.path()) })
         })
         .collect();
-    v.sort_by_key(|w| (w.name.to_lowercase(), w.id.clone()));
+    // the worlds first, then the graphics
+    v.sort_by_key(|w| (w.is_mod(), w.name.to_lowercase(), w.id.clone()));
     v
+}
+
+/// The graphics mods `ids` (on, in this order) as `pack::read_with_mods`
+/// takes them; one that is gone or cannot be read is left out (its id in
+/// the second list).
+pub fn mod_bytes(dir: &Path, ids: &[String]) -> (Vec<Vec<u8>>, Vec<String>) {
+    let all = installed(dir);
+    let (mut found, mut missing) = (Vec::new(), Vec::new());
+    for id in ids {
+        match all.iter().find(|w| w.is_mod() && &w.id == id).and_then(|w| std::fs::read(&w.file).ok()) {
+            Some(bytes) => found.push(bytes),
+            None => missing.push(id.clone()),
+        }
+    }
+    (found, missing)
 }
 
 /// The game's data with world `w` in place of Episode 1.
@@ -111,29 +138,37 @@ fn resource_fork(path: &Path, bytes: &[u8]) -> Option<Vec<u8>> {
     harry_original::world::resource_fork(bytes)
 }
 
-/// Whether a file is a world file of the original: a resource fork with a
-/// world (`Hwld` 0).
-fn is_world_file(path: &Path, bytes: &[u8]) -> bool {
-    resource_fork(path, bytes).and_then(|f| Resources::parse(&f).ok()).is_some_and(|r| r.get(b"Hwld", 0).is_ok())
+/// What a file of the original is: a world (`Hwld` 0) or graphics (faces,
+/// no world).
+fn original_kind(path: &Path, bytes: &[u8]) -> Option<&'static str> {
+    let res = resource_fork(path, bytes).and_then(|f| Resources::parse(&f).ok())?;
+    if res.get(b"Hwld", 0).is_ok() {
+        Some("Harry world")
+    } else if harry_original::graphics::is_graphics(&res) {
+        Some("Harry graphics")
+    } else {
+        None
+    }
 }
 
-/// What a file is, for the file chooser: a world pack or a world file of
-/// the original; `None`: not one. Files over 16 MB are not read (no world
-/// is near that).
+/// What a file is, for the file chooser: a world pack, a graphics pack, or
+/// a world or graphics file of the original; `None`: not one. Files over
+/// 16 MB are not read (no world is near that).
 pub fn note(path: &Path) -> Option<String> {
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() {
         return None;
     }
     if let Some(m) = manifest_of(path) {
-        return Some(format!("World pack: {}", m.name));
+        let kind = if m.kind == ouro_pack::Kind::Mod { "Graphics pack" } else { "World pack" };
+        return Some(format!("{kind}: {}", m.name));
     }
     let fork = cfg!(target_os = "macos").then(|| std::fs::metadata(path.join("..namedfork/rsrc")).map_or(0, |m| m.len())).unwrap_or(0);
     if meta.len().max(fork) > 16 << 20 {
         return None;
     }
     let bytes = std::fs::read(path).ok()?;
-    is_world_file(path, &bytes).then(|| "Harry world".to_string())
+    original_kind(path, &bytes).map(str::to_string)
 }
 
 /// The start of a world's first level as `write_world` takes it (RGB, 640 ×
@@ -145,8 +180,32 @@ fn start_view(data: &GameData, assets: &Assets) -> Vec<u8> {
     rgb
 }
 
-/// Add the file at `path` to the worlds in `dir`: a world pack checked, a
-/// world file of the original converted. Err: why not.
+/// A name for what a file brings: the file's, or for a `Harry Graphics`
+/// its folder's (InvertedHARRY's is "Inverted Harry ƒ").
+fn name_of(path: &Path) -> String {
+    let stem = path.file_stem().map_or("World".to_string(), |s| s.to_string_lossy().into_owned());
+    let folder = path.parent().and_then(|p| p.file_name()).map(|s| s.to_string_lossy().trim_end_matches(['ƒ', ' ']).to_string());
+    match folder {
+        Some(f) if stem.eq_ignore_ascii_case("Harry Graphics") && !f.is_empty() => f,
+        _ => stem,
+    }
+}
+
+/// A manifest whose id and name no pack in `dir` has (a number after
+/// them).
+fn unique(mut manifest: pack::Manifest, dir: &Path) -> pack::Manifest {
+    let taken: Vec<String> = installed(dir).into_iter().map(|w| w.id).collect();
+    if taken.contains(&manifest.id) {
+        let k = (2..).find(|k| !taken.contains(&format!("{}-{k}", manifest.id))).unwrap_or(2);
+        manifest.id = format!("{}-{k}", manifest.id);
+        manifest.name = format!("{} ({k})", manifest.name);
+    }
+    manifest
+}
+
+/// Add the file at `path` to the packs in `dir`: a world or graphics pack
+/// checked, a world or graphics file of the original converted. Err: why
+/// not.
 pub fn add(path: &Path, base: &GameData, assets: &Assets, dir: &Path) -> Result<Installed, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     if pack::is_pack(&bytes) {
@@ -154,6 +213,9 @@ pub fn add(path: &Path, base: &GameData, assets: &Assets, dir: &Path) -> Result<
     }
     let fork = resource_fork(path, &bytes).ok_or("not a world: no resource fork")?;
     let res = Resources::parse(&fork).map_err(|e| format!("not a world: {e}"))?;
+    if harry_original::graphics::is_graphics(&res) {
+        return add_graphics(path, &res, base, assets, dir);
+    }
     let (world, problems) = harry_original::world::convert(&res, base)?;
     for p in &problems {
         eprintln!("{}: {p}", path.display());
@@ -168,18 +230,52 @@ pub fn add(path: &Path, base: &GameData, assets: &Assets, dir: &Path) -> Result<
             return Err(format!("{} is here already", w.name));
         }
     }
-    let name = path.file_stem().map_or("World".to_string(), |s| s.to_string_lossy().into_owned());
-    let mut manifest = pack::WorldManifest::converted(&name, env!("CARGO_PKG_VERSION"));
-    // another world of the same name: a number after it
-    let taken: Vec<String> = installed(dir).into_iter().map(|w| w.id).collect();
-    if taken.contains(&manifest.id) {
-        let k = (2..).find(|k| !taken.contains(&format!("{}-{k}", manifest.id))).unwrap_or(2);
-        manifest.id = format!("{}-{k}", manifest.id);
-        manifest.name = format!("{} ({k})", manifest.name);
-    }
+    let manifest = unique(pack::Manifest::converted(&name_of(path), env!("CARGO_PKG_VERSION")), dir);
     let preview = start_view(&base.clone().with_world(world.clone()), assets);
     let zip = pack::write_world(&world, base, &manifest, &preview).map_err(|e| e.to_string())?;
     install(&zip, dir)
+}
+
+/// A graphics file of the original as a graphics mod: its pictures that
+/// differ from `base`'s (the data pack's, without mods), the start of
+/// Episode 1 with them as the preview.
+fn add_graphics(path: &Path, res: &Resources, base: &GameData, assets: &Assets, dir: &Path) -> Result<Installed, String> {
+    let (graphics, problems) = harry_original::graphics::convert(res, base)?;
+    for p in &problems {
+        eprintln!("{}: {p}", path.display());
+    }
+    let files = pack::mod_files(&graphics, base);
+    if files.is_empty() {
+        return Err("the game's own graphics: nothing to change".to_string());
+    }
+    // the same graphics added before: nothing new
+    for w in installed(dir).into_iter().filter(Installed::is_mod) {
+        if pack_files(&w.file).is_some_and(|old| old == files) {
+            return Err(format!("{} is here already", w.name));
+        }
+    }
+    let manifest = unique(pack::Manifest::converted_mod(&name_of(path), env!("CARGO_PKG_VERSION")), dir);
+    let preview = start_view(&base.clone().with_graphics(&graphics), assets);
+    let zip = pack::write_mod(&graphics, base, &manifest, &preview).map_err(|e| e.to_string())?;
+    install(&zip, dir)
+}
+
+/// A pack's files but its manifest and preview, in its order.
+fn pack_files(file: &Path) -> Option<Vec<(String, Vec<u8>)>> {
+    use std::io::Read;
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(file).ok()?).ok()?;
+    let mut out = Vec::new();
+    for k in 0..zip.len() {
+        let mut f = zip.by_index(k).ok()?;
+        let name = f.name().ok()?.to_string();
+        if name == "pack.toml" || name == "preview.png" {
+            continue;
+        }
+        let mut bytes = Vec::new();
+        f.read_to_end(&mut bytes).ok()?;
+        out.push((name, bytes));
+    }
+    Some(out)
 }
 
 /// Two worlds the same as a pack keeps them (a level's undecoded rest
@@ -195,15 +291,12 @@ fn same_world(a: &harry_data::World, b: &harry_data::World) -> bool {
     strip(a) == strip(b)
 }
 
-/// Check a world pack and copy it into `dir` (an older version of it
-/// goes).
+/// Check a world or graphics pack and copy it into `dir` (an older
+/// version of it goes).
 fn install(bytes: &[u8], dir: &Path) -> Result<Installed, String> {
     let m = ouro_pack::read_manifest(std::io::Cursor::new(bytes)).map_err(|problems| problems.join("; "))?;
     if m.game != "harry" {
         return Err(format!("a pack for {}, not for Harry", m.game));
-    }
-    if m.kind != ouro_pack::Kind::Levels {
-        return Err("a mod, not a world (mods cannot be added yet)".to_string());
     }
     let catalogue = pack::catalogue(crate::BUNDLED, env!("CARGO_PKG_VERSION")).map_err(|e| e.to_string())?;
     let report = ouro_pack::check(bytes, &catalogue);
@@ -220,7 +313,7 @@ fn install(bytes: &[u8], dir: &Path) -> Result<Installed, String> {
     let file = dir.join(format!("{}-{}.zip", m.id, m.version));
     std::fs::write(&file, bytes).map_err(|e| e.to_string())?;
     let levels = level_count(&file);
-    Ok(Installed { file, id: m.id, name: m.name, version: m.version, levels })
+    Ok(Installed { file, id: m.id, name: m.name, version: m.version, kind: m.kind, levels })
 }
 
 #[cfg(test)]

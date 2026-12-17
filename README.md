@@ -38,7 +38,9 @@ Quit. Pick an entry with the mouse, its letter, or the arrows and Return.
 Worlds (W) plays the custom worlds made for the original game: "Add from a
 file..." takes a world file (or drop it on the window), and Return plays the
 world chosen, Delete removes it. Each world keeps its own records, saved
-games and Continue.
+games and Continue. A replaced `Harry Graphics` of the original (such as
+InvertedHARRY's) or a graphics pack is added the same way and listed after
+the worlds: Return switches it on or off, over every world.
 
 As in every Ouro port:
 - Dying costs no game: the level starts again, and the panel counts your deaths.

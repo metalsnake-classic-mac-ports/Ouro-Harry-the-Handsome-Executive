@@ -172,8 +172,9 @@ pub(crate) const BUNDLED: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DI
 const PACK: &str = "ouro-harry-data.zip";
 
 /// The game data: a pack from the command line, `HARRY_DATA`, next to the
-/// program or in the current folder, else the built-in one.
-fn load_data(arg: Option<&String>) -> Result<GameData> {
+/// program or in the current folder, else the built-in one; its bytes
+/// (for the graphics mods over it) and what they hold.
+fn load_data(arg: Option<&String>) -> Result<(Vec<u8>, GameData)> {
     let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
     let candidates = arg
         .map(PathBuf::from)
@@ -190,11 +191,35 @@ fn load_data(arg: Option<&String>) -> Result<GameData> {
         }
         let bytes = std::fs::read(&path).with_context(|| path.display().to_string())?;
         match harry_data::pack::read(&bytes) {
-            Ok(data) => return Ok(data),
+            Ok(data) => return Ok((bytes, data)),
             Err(e) => eprintln!("{}: {e}", path.display()),
         }
     }
-    harry_data::pack::read(BUNDLED).context("the built-in game data")
+    Ok((BUNDLED.to_vec(), harry_data::pack::read(BUNDLED).context("the built-in game data")?))
+}
+
+/// The game data with the graphics mods of the settings over it (`None`:
+/// none on). A mod that is gone is dropped from the settings; when they do
+/// not load, all go, with a line for the WORLDS page.
+fn load_base(bytes: &[u8], settings: &mut options::Settings, pref: Option<&Path>) -> (Option<GameData>, Option<(String, ouro_ui::Ink)>) {
+    if settings.mods.is_empty() {
+        return (None, None);
+    }
+    let dir = pref.map(worlds::packs_dir).unwrap_or_default();
+    let (found, missing) = worlds::mod_bytes(&dir, &settings.mods);
+    settings.mods.retain(|m| !missing.contains(m));
+    let gone = (!missing.is_empty()).then(|| (format!("Graphics not found: {}", missing.join(", ")), ouro_ui::Ink::Accent));
+    if found.is_empty() {
+        return (None, gone);
+    }
+    match harry_data::pack::read_with_mods(bytes, &found) {
+        Ok(data) => (Some(data), gone),
+        Err(e) => {
+            eprintln!("graphics mods {:?}: {e}", settings.mods);
+            settings.mods.clear();
+            (None, Some((format!("Graphics not loaded: {e}"), ouro_ui::Ink::Accent)))
+        }
+    }
 }
 
 /// The masks the game routines need, from the pack.
@@ -355,25 +380,27 @@ fn main() -> Result<()> {
     if args.get(1).is_some_and(|a| a.parse::<usize>().is_ok()) {
         args.insert(1, String::new());
     }
-    let base = load_data(args.get(1).filter(|s| !s.is_empty()))?;
-    // the masks come from the base data: a world does not change Harry's
-    // faces or the masks
-    let loaded = Loaded::new(&base)?;
+    let (base_bytes, plain) = load_data(args.get(1).filter(|s| !s.is_empty()))?;
+    // the masks and the faces' rects come from the data pack alone: a
+    // world or a graphics mod changes what is drawn, never the game
+    let loaded = Loaded::new(&plain)?;
+    let bounds: std::collections::HashMap<i16, [i16; 4]> = plain.faces.iter().map(|(&id, f)| (id, f.bounds)).collect();
     let pref = pref_dir();
     // the settings (the options screen), in the preference folder
     // (OURO_PREFS=<folder>: elsewhere, e.g. for the GUI test)
     let settings_path = pref.as_ref().map(|d| d.join("settings.txt"));
     let mut settings = settings_path.as_deref().map(options::Settings::load).unwrap_or_default();
-    let face_bounds = |f: i16| base.faces.get(&f).map_or([0; 4], |x| x.bounds);
+    let face_bounds = |f: i16| bounds.get(&f).copied().unwrap_or([0; 4]);
     let assets = loaded.assets(&face_bounds);
     let fonts = text::Fonts::load();
     // a level on the command line starts it at once, else the main menu
     let direct = args.get(2).is_some();
     let level_arg = args.get(2).and_then(|s| s.parse::<usize>().ok());
     let seed = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.subsec_nanos() | 1);
-    let (mut world_data, mut problem) = load_world(&base, &mut settings, pref.as_deref());
+    let (mut base_data, mut mods_problem) = load_base(&base_bytes, &mut settings, pref.as_deref());
+    let (mut world_data, mut problem) = load_world(base_data.as_ref().unwrap_or(&plain), &mut settings, pref.as_deref());
     if let Some((out, frames)) = screenshot {
-        let data = world_data.as_ref().unwrap_or(&base);
+        let data = world_data.as_ref().unwrap_or(base_data.as_ref().unwrap_or(&plain));
         let level = level_arg.map_or(0, |n| n.clamp(1, data.levels.len()) - 1);
         let game = app::start_game(data, &assets, level, carry::new_game_at(&data.levels, level), seed());
         if level_map {
@@ -404,7 +431,8 @@ fn main() -> Result<()> {
         shots_dir: std::env::var_os("HARRY_SHOTS").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")),
     };
     loop {
-        let data = world_data.as_ref().unwrap_or(&base);
+        let base = base_data.as_ref().unwrap_or(&plain);
+        let data = world_data.as_ref().unwrap_or(base);
         let level = level_arg.filter(|_| !restarted).map_or(0, |n| n.clamp(1, data.levels.len()) - 1);
         let game = app::start_game(data, &assets, level, carry::new_game_at(&data.levels, level), seed());
         // the saved game, the records and the kept game: the world's
@@ -419,16 +447,32 @@ fn main() -> Result<()> {
         let mixer = audio::Mixer::open(&sdl, data);
         let direct = direct && !restarted;
         let mut app = app::App::new(data, &assets, &fonts, settings.clone(), settings_path.clone(), save_path, mixer, game, level, direct, Instant::now());
-        app.worlds = pref.as_ref().map(|p| app::WorldsPlace { base: &base, pref: p.clone(), current: settings.world.clone() });
-        if restarted {
-            app.show_worlds(problem.take());
+        app.worlds = pref.as_ref().map(|p| app::WorldsPlace {
+            base,
+            plain: &plain,
+            pref: p.clone(),
+            current: settings.world.clone(),
+            mods: settings.mods.clone(),
+        });
+        if restarted || mods_problem.is_some() || problem.is_some() {
+            app.show_worlds(mods_problem.take().or(problem.take()));
         }
-        let chosen = run(&sdl, &mut events, &mut display, &fonts, &mut app, &mut played)?;
+        let again = run(&sdl, &mut events, &mut display, &fonts, &mut app, &mut played)?;
         settings = app.settings.clone();
+        let (world, mods) = (app.switch_world.take(), app.switch_mods.take());
         drop(app);
-        let Some(world) = chosen else { break };
-        settings.world = world;
-        (world_data, problem) = load_world(&base, &mut settings, pref.as_deref());
+        if !again {
+            break;
+        }
+        if let Some(mods) = mods {
+            settings.mods = mods;
+            (base_data, mods_problem) = load_base(&base_bytes, &mut settings, pref.as_deref());
+        }
+        if let Some(world) = world {
+            settings.world = world;
+        }
+        // (the world over the graphics on)
+        (world_data, problem) = load_world(base_data.as_ref().unwrap_or(&plain), &mut settings, pref.as_deref());
         if let Some(p) = &settings_path
             && let Err(e) = settings.save(p)
         {
@@ -445,7 +489,7 @@ fn main() -> Result<()> {
 fn load_world(base: &GameData, settings: &mut options::Settings, pref: Option<&Path>) -> (Option<GameData>, Option<(String, ouro_ui::Ink)>) {
     let Some(id) = settings.world.clone() else { return (None, None) };
     let installed = pref.map(|d| worlds::installed(&worlds::packs_dir(d))).unwrap_or_default();
-    let loaded = match installed.iter().find(|w| w.id == id) {
+    let loaded = match installed.iter().find(|w| w.id == id && !w.is_mod()) {
         None => Err(format!("Not found: {id}")),
         Some(w) => worlds::load(w, base).map_err(|e| {
             eprintln!("{}: {e}", w.file.display());
@@ -469,10 +513,10 @@ struct Played {
     shots_dir: PathBuf,
 }
 
-/// Play one world in the window until the game quits (`None`) or another
-/// world is chosen on the WORLDS page (`Some(world)`; `None` in it for
-/// Episode 1).
-fn run(sdl: &sdl3::Sdl, events: &mut sdl3::EventPump, display: &mut Display, fonts: &text::Fonts, app: &mut app::App, played: &mut Played) -> Result<Option<Option<String>>> {
+/// Play one world in the window until the game quits (false) or another
+/// world or other graphics are chosen on the WORLDS page (true:
+/// `App::switch_world`, `App::switch_mods`).
+fn run(sdl: &sdl3::Sdl, events: &mut sdl3::EventPump, display: &mut Display, fonts: &text::Fonts, app: &mut app::App, played: &mut Played) -> Result<bool> {
     let Played { script, held, shots_dir } = played;
     // HARRY_STATS: loop timing once a second
     let stats = std::env::var_os("HARRY_STATS").is_some();
@@ -506,10 +550,10 @@ fn run(sdl: &sdl3::Sdl, events: &mut sdl3::EventPump, display: &mut Display, fon
         }
         let input = app::Input { held: keymap(&events.keyboard_state()), caps_lock: sdl.keyboard().mod_state().contains(Mod::CAPSMOD) };
         if !app.step(polled, &held.over(input), Instant::now()) || quit {
-            return Ok(None);
+            return Ok(false);
         }
-        if let Some(world) = app.switch_world.take() {
-            return Ok(Some(world));
+        if app.switch_world.is_some() || app.switch_mods.is_some() {
+            return Ok(true);
         }
         if std::mem::take(&mut app.display_changed) {
             display.apply(&app.settings);
