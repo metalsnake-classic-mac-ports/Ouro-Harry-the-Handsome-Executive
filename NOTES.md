@@ -297,11 +297,20 @@ tested for their timing).
   black. With `music` the world's scroll music (Hwld +0x144) plays.
 - **`IntroLevel`**: fade out (8), the game area black, the level's title
   card - PICT level info #8 (Hlvl 0x12084), drawn centred across the game
-  area but 16 px too high ((448 − w) / 2 + 16, (448 − h) / 2) - or, without
-  one, the level's name (Hlvl +0x114c0) in Helvetica 27 bold over two
-  lines and "L E V E L" with the number (+0x12032) in 11 pt (the port draws
-  no text card yet; Episode 1 has a picture for every level), then
-  `BuildSineTable`, fade in (8), `Delay(60)`.
+  area but 16 px too high ((448 − w) / 2 + 16, (448 − h) / 2) - or, when
+  the id is 0 or `GetPicture` finds none, a name card: the level's name
+  (Hlvl +0x114c0) in Helvetica (font 21) 27 bold, `RGBForeColor` FA00 7D00
+  0000 (on screen clut 8's FF6600), at x = (448 − `StringWidth`) / 2 + 16
+  (C division), baseline 249; above it two lines `Line(width, 0)` (width +
+  1 pixels) at y 221 and 222 in 5DC0 grey (555555); "L  E  V  E  L" (two
+  spaces between the letters, data section 0x10067988) at (203, 215) and
+  the number (+0x12032, `NumToString`) at (271, 215) in plain 11 pt, 9C40
+  grey (999999). Then `BuildSineTable`, fade in (8), `Delay(60)`. Seen in
+  systemless with level 15's picture set to 0 (`sl_repro.py tiles-15
+  --episode ... --open-frames`): the same places and colours, 4 colours
+  (no smoothing), the name 177 px wide (the port's Helvetica Bold: 178).
+  The port draws the texts at the window's resolution like its other
+  texts; control characters (a name's trailing return) are not drawn.
 - **`GameLoop`'s start** (`intro` = 1 for a new game and a game continued
   at a level's start, 0 from a copier save): the screen PICT 129; with
   `intro` and a story before the level (info #6): fade in (8),

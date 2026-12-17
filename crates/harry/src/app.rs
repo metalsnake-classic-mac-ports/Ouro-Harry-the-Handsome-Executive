@@ -1070,8 +1070,12 @@ impl<'a> App<'a> {
         match &self.screen {
             Screen::Scene { scenes: sc, .. } => {
                 // the sequence's picture; the panel's texts when it shows them
-                let lines = if sc.texts { picture(data, &self.game, &self.score, None, self.deaths).1 } else { Vec::new() };
-                (sc.image.clone(), lines, sc.dark)
+                let mut lines = if sc.texts { picture(data, &self.game, &self.score, None, self.deaths).1 } else { Vec::new() };
+                let mut image = sc.image.clone();
+                if let Some(card) = &sc.card {
+                    lines.extend(scenes::card_lines(card, fonts, &mut image));
+                }
+                (image, lines, sc.dark)
             }
             Screen::Menu { menu, options, page } => {
                 let look = theme::Look { fonts };

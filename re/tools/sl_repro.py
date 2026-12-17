@@ -1,7 +1,8 @@
 """Run the original Harry (PowerPC) in systemless from one of the
 `ouro-harry-repro` saves, headless, and take screenshots.
 
-    python3 -I re/tools/sl_repro.py SAVE [STEPS...] [--out DIR]
+    python3 -I re/tools/sl_repro.py SAVE [STEPS...] [--out DIR] [--episode FILE]
+                                    [--open-frames]
 
 SAVE is a name in re/work/repro (written by `ouro-harry-repro`). STEPS
 after the game is on screen:
@@ -10,6 +11,11 @@ after the game is on screen:
     wait:N          let N ticks pass
     shot:NAME       a screenshot NAME.png
     frames:N        a screenshot every tick for N ticks (f000.png ...)
+
+--episode FILE plays with FILE (MacBinary) in place of the installed
+Episode 1 (a copy changed for a test); --open-frames takes a screenshot
+every tick (o000.png ...) for the 120 ticks after the dialog's Open (the
+level's title card).
 
 It builds re/work/systemless/harry: the installed game files, unchanged,
 the save (as "Repro SAVE": the Open dialog selects the first name) and a
@@ -35,13 +41,14 @@ KEYS = {'left': (123, 28), 'right': (124, 29), 'down': (125, 31), 'up': (126, 30
         'ctrl': (59, 0), 'option': (58, 0), 'return': (36, 13), 'tab': (48, 9)}
 
 
-def build(save):
+def build(save, episode=None):
     game = WORK / 'systemless/harry'
     if game.exists():
         shutil.rmtree(game)
     game.mkdir(parents=True)
     for f in GAME_FILES:
-        shutil.copyfile(WORK / 'installed' / f, game / f)
+        source = episode if episode and f == 'Episode 1.bin' else WORK / 'installed' / f
+        shutil.copyfile(source, game / f)
     spec = importlib.util.spec_from_file_location('harry_license', ROOT / 're/tools/harry_license.py')
     lic = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(lic)
@@ -66,11 +73,16 @@ def key(name, ticks):
             {'type': 'key_up', 'key': k, 'ch': ch}]
 
 
-def script(steps):
+def script(steps, open_frames=False):
     # the 800 x 600 screen: the menu's Continue Game, the dialog's Open
     a = [{'type': 'run', 'ticks': 1200}]
     a += click(148, 630) + [{'type': 'run', 'ticks': 180}]
-    a += click(357, 519) + [{'type': 'run', 'ticks': 120}]
+    a += click(357, 519)
+    if open_frames:
+        for i in range(120):
+            a += [{'type': 'run', 'ticks': 1}, {'type': 'screenshot', 'name': f'o{i:03d}'}]
+    else:
+        a.append({'type': 'run', 'ticks': 120})
     # a level's message balloon waits for a key
     a += key('return', 4) + [{'type': 'run', 'ticks': 90}, {'type': 'screenshot', 'name': 'start'}]
     for s in steps:
@@ -97,15 +109,22 @@ def main():
         i = args.index('--out')
         out = pathlib.Path(args[i + 1])
         del args[i:i + 2]
+    episode = None
+    if '--episode' in args:
+        i = args.index('--episode')
+        episode = pathlib.Path(args[i + 1])
+        del args[i:i + 2]
+    open_frames = '--open-frames' in args
+    args = [a for a in args if a != '--open-frames']
     if not args:
         sys.exit(__doc__)
     save, steps = args[0], args[1:]
-    game = build(save)
+    game = build(save, episode)
     out = out or WORK / 'systemless' / f'out-{save}'
     if out.exists():
         shutil.rmtree(out)
     path = WORK / 'systemless' / f'{save}.json'
-    path.write_text(json.dumps(script(steps), indent=1))
+    path.write_text(json.dumps(script(steps, open_frames), indent=1))
     r = subprocess.run(['systemless', str(game), '--headless', '--screen-depth', '8',
                         '--play-script', str(path), '--play-output', str(out)],
                        capture_output=True, text=True)

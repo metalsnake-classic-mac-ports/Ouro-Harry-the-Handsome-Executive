@@ -74,7 +74,8 @@ impl Fonts {
         let s = font.as_scaled(scale(font, size));
         let mut w = 0.0;
         let mut last = None;
-        for c in text.chars() {
+        // control characters (a name's trailing return) have no glyph
+        for c in text.chars().filter(|c| !c.is_control()) {
             let id = font.glyph_id(c);
             if let Some(p) = last {
                 w += s.kern(p, id);
@@ -97,7 +98,7 @@ impl Fonts {
             let mut caret = line.x * k;
             let baseline = line.baseline * k;
             let mut last = None;
-            for c in line.text.chars() {
+            for c in line.text.chars().filter(|c| !c.is_control()) {
                 let id = font.glyph_id(c);
                 if let Some(p) = last {
                     caret += scaled.kern(p, id);

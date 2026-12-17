@@ -4,7 +4,6 @@ Open work only; what is done is in NOTES.md, BUGS.md, CHANGELOG.md and the
 git history.
 
 ## Game
-- [ ] `IntroLevel`'s text card for levels without a title picture (fan worlds, step 1 below)
 
 ## Rules for all ports (`../CLAUDE.md`, "How every port plays", 2026-11-12)
 - [ ] What counts as a run's time: for now from the level's start to its exit, deaths
@@ -23,8 +22,12 @@ git history.
       in the game library. Steps (findings in NOTES.md, "Custom worlds"; the converter
       `harry_original::world` and the world packs `pack::write_world` / `read_world`
       are done):
-  1. [ ] `IntroLevel`'s text card (the level's name, Helvetica 27 bold) for levels
-         without a title picture; world music and sounds over the base ones
+  1. [ ] World music: 14 worlds bring `Tune`s; all of them play General MIDI
+         instruments of QuickTime Musical Instruments the data pack lacks (about 70;
+         it holds the 24 Episode 1 uses), and 2 tunes do not read (Episode 1.5's 700,
+         SwivelWorld's 914). Decide how to get the instruments; then the converter
+         and world packs carry the tunes (the sounds already come with the world).
+         The name card for levels without a title picture is done.
   2. [ ] "Worlds" page in the main menu: Episode 1 and the worlds added, "Add from a
          file..." (also drop a file on the window: convert, `render::draw` of level 1's
          start as `preview.png`, `write_world`, `ouro_pack::check` against

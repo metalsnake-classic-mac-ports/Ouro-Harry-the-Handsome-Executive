@@ -17,7 +17,7 @@ const AREA: (i32, i32, i32, i32) = (16, 16, 448, 448);
 const BLACK: u8 = 255;
 
 /// One step of a sequence.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
     /// `GammaFadeOut(n)` / `GammaFadeIn(n)`: to black in steps of (256 / n)
     /// / 2 per tick, back in steps of 256 / n; nothing when already there.
@@ -31,10 +31,11 @@ pub enum Step {
     Black,
     /// The whole screen black.
     BlackScreen,
-    /// A level's title card (`IntroLevel`'s picture): centred across the
+    /// A level's title card (`IntroLevel`): its picture centred across the
     /// game area, 16 px too high (the original adds the area's offset only
-    /// horizontally).
-    Title(i16),
+    /// horizontally); without one (id 0, or not in the world) the level's
+    /// name and number (`Card`).
+    Title { pict: i16, name: String, number: i16 },
     /// A picture at its own frame (`FUN_1005dacc` mode 0), on the whole
     /// screen; the panel's texts are gone.
     Whole(i16),
@@ -73,9 +74,19 @@ enum Running {
     Loading { tick: u32, ticks: u32 },
 }
 
+/// `IntroLevel`'s card for a level without a title picture: its name and
+/// number, drawn by `card_lines` (it needs the fonts' widths).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Card {
+    pub name: String,
+    pub number: i16,
+}
+
 pub struct Scenes {
     /// The screen being drawn on.
     pub image: Canvas,
+    /// The name card shown on `image`, until the game area is painted over.
+    pub card: Option<Card>,
     /// How dark the screen is: 0 (as drawn) … 256 (black).
     pub dark: i32,
     /// The panel's texts are shown (not after a whole-screen picture).
@@ -100,6 +111,7 @@ impl Scenes {
     pub fn new(image: Canvas, faded: bool, steps: Vec<Step>) -> Scenes {
         Scenes {
             image,
+            card: None,
             dark: if faded { 256 } else { 0 },
             texts: true,
             steps: steps.into(),
@@ -143,6 +155,7 @@ impl Scenes {
                     && let Some((image, steps, texts)) = self.then.pop_front()
                 {
                     self.image = image;
+                    self.card = None;
                     self.texts = texts;
                     self.steps = steps.into();
                     self.skippable = false;
@@ -219,6 +232,10 @@ impl Scenes {
 
     /// Start a step; false if it is done at once.
     fn begin(&mut self, step: Step, data: &GameData) -> bool {
+        // anything drawn over the game area covers the name card
+        if matches!(step, Step::EndLevel | Step::Scroll(_) | Step::Black | Step::BlackScreen | Step::Title { .. } | Step::Whole(_)) {
+            self.card = None;
+        }
         self.running = match step {
             Step::FadeOut(n) | Step::FadeIn(n) => {
                 let out = matches!(step, Step::FadeOut(_));
@@ -262,11 +279,16 @@ impl Scenes {
                 self.image.fill(0, 0, w, h, BLACK);
                 return false;
             }
-            Step::Title(pict) => {
-                if let Some(p) = data.world_pictures.get(&pict) {
-                    let x = ((448 - p.width as i32) >> 1) + 16;
-                    let y = (448 - p.height as i32) >> 1;
-                    self.image.draw_icon(p, x, y);
+            Step::Title { pict, name, number } => {
+                // `GetPicture` gives none for id 0 or a picture the world
+                // lacks (the pack holds no picture 0)
+                match data.world_pictures.get(&pict) {
+                    Some(p) => {
+                        let x = ((448 - p.width as i32) >> 1) + 16;
+                        let y = (448 - p.height as i32) >> 1;
+                        self.image.draw_icon(p, x, y);
+                    }
+                    None => self.card = Some(Card { name, number }),
                 }
                 return false;
             }
@@ -329,11 +351,48 @@ const BAR: (i32, i32, i32) = (205, 423, 228);
 /// `SetColorPerc`'s colours (percent of full red, green, blue) on the
 /// screen: the nearest of clut 8, as QuickDraw draws an RGB colour in 8 bits.
 fn screen_colour(r: u32, g: u32, b: u32) -> u8 {
+    let level = |p: u32| (p * 0xFFFF / 100) as u16;
+    screen_index([level(r), level(g), level(b)])
+}
+
+/// An RGB colour (16-bit components) on the screen: the index of clut 8
+/// QuickDraw draws it with in 8 bits (`RGBForeColor`).
+fn screen_index(rgb: [u16; 3]) -> u8 {
     use std::sync::OnceLock;
     static ITABLE: OnceLock<Vec<u8>> = OnceLock::new();
     let itable = ITABLE.get_or_init(|| harry_core::tint::inverse_table(&harry_data::clut8()));
-    let level = |p: u32| (p * 0xFFFF / 100) as u16;
-    harry_core::tint::color2index(itable, [level(r), level(g), level(b)])
+    harry_core::tint::color2index(itable, rgb)
+}
+
+/// `IntroLevel` without a title picture: the level's name in Helvetica 27
+/// bold (`RGBForeColor` FA00 7D00 0000) centred across the game area on
+/// the baseline 249, two lines (5DC0 grey) as long as the name at 221 and
+/// 222, and "L  E  V  E  L" (data section 0x10067988) at (203, 215) and the
+/// number at (271, 215) in Helvetica 11 (9C40 grey). The lines are drawn
+/// into `image`, the texts returned (drawn at the window's resolution like
+/// the port's other texts).
+pub fn card_lines(card: &Card, fonts: &crate::text::Fonts, image: &mut Canvas) -> Vec<crate::text::Line> {
+    use crate::text::{Face, Line};
+    let rgb = |c: u16| {
+        let i = screen_index([c, c, c]);
+        harry_data::clut8()[i as usize]
+    };
+    let orange = harry_data::clut8()[screen_index([0xFA00, 0x7D00, 0]) as usize];
+    // `StringWidth` is whole pixels; the original halves 448 − width
+    // rounding towards 0 (a name wider than the area starts left of it)
+    let width = fonts.width(Face::HelveticaBold, 27.0, &card.name).round() as i32;
+    let x = (448 - width) / 2 + 16;
+    // `Line(width, 0)` with a 1 × 1 pen: width + 1 pixels
+    let grey = screen_index([0x5DC0; 3]);
+    for y in [221, 222] {
+        image.fill(x, y, width + 1, 1, grey);
+    }
+    let line = |x: i32, baseline: f32, size: f32, face: Face, color: [u8; 3], text: String| Line { x: x as f32, baseline, size, face, color, text };
+    vec![
+        line(x, 249.0, 27.0, Face::HelveticaBold, orange, card.name.clone()),
+        line(203, 215.0, 11.0, Face::Helvetica, rgb(0x9C40), "L  E  V  E  L".into()),
+        line(271, 215.0, 11.0, Face::Helvetica, rgb(0x9C40), card.number.to_string()),
+    ]
 }
 
 /// `Update3DProgBar(progress)` (0 … 0x10000) drawn whole: the filled part
@@ -416,12 +475,11 @@ fn scroll_copy(c: &mut Canvas, p: &Image, top: i32) {
 }
 
 /// The steps of `IntroLevel` for a level: fade out, the game area black,
-/// the title card, fade in, a second's wait.
-pub fn intro_level(title: i16, fade_music: bool) -> Vec<Step> {
+/// the title card (its picture, info #8, or its name), fade in, a second's
+/// wait.
+pub fn intro_level(level: &harry_core::Level, fade_music: bool) -> Vec<Step> {
     let mut s = vec![Step::FadeOut(8), Step::Black];
-    if title != 0 {
-        s.push(Step::Title(title));
-    }
+    s.push(Step::Title { pict: level.info[8], name: level.name.clone(), number: level.number });
     s.push(Step::FadeIn(8));
     // for any level but the world's first the music fades out here
     if fade_music {
@@ -479,7 +537,7 @@ pub fn game_start(level: &harry_core::Level, intro: bool, world: &harry_data::Wo
         s.extend(scroll_plot(level.info[6], world.scroll_music));
         s.push(Step::FadeOut(8));
     }
-    s.extend(intro_level(level.info[8], level.number != world.first_level));
+    s.extend(intro_level(level, level.number != world.first_level));
     s.extend(level_music(level));
     s
 }
@@ -494,7 +552,7 @@ pub fn up_level(old: &harry_core::Level, new: &harry_core::Level, world: &harry_
         s.extend(scroll_plot(old.info[5], world.scroll_music));
     }
     s.push(Step::Black);
-    s.extend(intro_level(new.info[8], new.number != world.first_level));
+    s.extend(intro_level(new, new.number != world.first_level));
     if new.info[6] != 0 {
         s.push(Step::Black);
         s.extend(scroll_plot(new.info[6], world.scroll_music));
@@ -621,9 +679,51 @@ mod tests {
     }
 
     #[test]
+    fn a_level_without_a_title_picture_shows_its_name() {
+        let Some(data) = pack() else { return };
+        // no picture (0), or one the world lacks: the name card, as long
+        // as nothing paints the game area
+        for pict in [0, 9999] {
+            let mut level = data.levels[14].clone();
+            level.info[8] = pict;
+            let mut sc = Scenes::new(screen(), false, intro_level(&level, false));
+            assert_eq!(run(&data, &mut sc, None, "card", 5), 17 + 9 + 60);
+            assert_eq!(sc.card, Some(Card { name: "Confrontation".into(), number: 15 }), "picture {pict}");
+        }
+        let mut sc = Scenes::new(screen(), false, vec![Step::Title { pict: 0, name: "A".into(), number: 1 }, Step::Black]);
+        run(&data, &mut sc, None, "card", 5);
+        assert_eq!(sc.card, None, "painted over");
+
+        // the lines under the texts: as long as the name, at 221 and 222
+        let fonts = crate::text::Fonts::load();
+        let card = Card { name: "Confrontation\r".into(), number: 15 };
+        let mut image = screen();
+        image.fill(0, 0, 640, 480, BLACK);
+        let lines = card_lines(&card, &fonts, &mut image);
+        let width = fonts.width(crate::text::Face::HelveticaBold, 27.0, "Confrontation").round() as i32;
+        let x = (448 - width) / 2 + 16;
+        let grey = screen_index([0x5DC0; 3]);
+        assert_eq!(harry_data::clut8()[grey as usize], [0x55; 3]);
+        for y in [220, 221, 222, 223] {
+            let row: Vec<i32> = (0..640).filter(|&xx| image.pixels[y * 640 + xx as usize] == grey).collect();
+            let want: Vec<i32> = if y == 221 || y == 222 { (x..=x + width).collect() } else { Vec::new() };
+            assert_eq!(row, want, "row {y}");
+        }
+        let at: Vec<(f32, f32, &str, [u8; 3])> = lines.iter().map(|l| (l.x, l.baseline, l.text.as_str(), l.color)).collect();
+        assert_eq!(at, [
+            (x as f32, 249.0, "Confrontation\r", [0xFF, 0x66, 0x00]),
+            (203.0, 215.0, "L  E  V  E  L", [0x99; 3]),
+            (271.0, 215.0, "15", [0x99; 3]),
+        ]);
+        eprintln!("Confrontation: {width} px wide (systemless: 177)");
+    }
+
+    #[test]
     fn a_title_card_fades_in_and_waits_a_second() {
         let Some(data) = pack() else { return };
-        let mut sc = Scenes::new(screen(), false, intro_level(301, false));
+        let mut level = data.levels[0].clone();
+        level.info[8] = 301;
+        let mut sc = Scenes::new(screen(), false, intro_level(&level, false));
         // fade out 16 + 1 ticks, fade in 8 + 1, wait 60
         assert_eq!(run(&data, &mut sc, None, "title", 5), 17 + 9 + 60);
         assert_eq!(sc.dark, 0);
