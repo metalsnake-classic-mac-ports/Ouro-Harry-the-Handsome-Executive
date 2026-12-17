@@ -45,7 +45,8 @@ the worlds: Return switches it on or off, over every world.
 As in every Ouro port:
 - Dying costs no game: the level starts again, and the panel counts your deaths.
 - The level selection (L) starts any level and shows your best, first and
-  latest time. A later level brings the guns the levels before it hold. The
+  latest time (a death that starts the level again starts its time again; after
+  a copier save it goes on). A later level brings the guns the levels before it hold. The
   story pictures between the levels are listed there once you have reached them.
 - Leaving a game or quitting keeps it for Continue.
 - Backspace rewinds: the snapshots (one every 5 seconds, and each copier save)

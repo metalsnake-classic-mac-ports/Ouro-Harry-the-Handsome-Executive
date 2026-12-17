@@ -749,6 +749,10 @@ impl<'a> App<'a> {
         let current = self.game.counter.current;
         let mut save = self.game.session.save.clone();
         if !(save.copier && save.level == current) {
+            // the level from its start: its run starts again too, the time
+            // from 0 (the deaths stay counted); from a copier save the time
+            // goes on (decided 2026-12-17)
+            self.run_frames = 0;
             let st = &self.game.level_start;
             save.copier = false;
             save.level = current;
@@ -1920,6 +1924,26 @@ mod tests {
         assert_eq!((d.app.game.counter.current, d.app.game.g.comfort, d.app.game.g.score), (3, 72, score), "the level again as it began");
         let (_, lines, _) = d.app.compose();
         assert!(lines.iter().any(|l| l.text == "Deaths: 1"));
+        // the level from its start: the run's time from 0, its death counted
+        assert!(d.app.run_frames < 30, "the run's time started again: {}", d.app.run_frames);
+        assert_eq!(d.app.run_deaths, 1);
+        // from a copier save the run's time goes on
+        d.run(Duration::from_secs(2));
+        d.app.game.copier_save_game(1);
+        d.run(Duration::from_millis(500));
+        let before = d.app.run_frames;
+        assert!(before > 30, "{before}");
+        d.app.game.g.comfort = 0;
+        for _ in 0..100 {
+            if d.app.deaths > 1 {
+                break;
+            }
+            d.run(Duration::from_millis(100));
+        }
+        assert_eq!(d.app.deaths, 2);
+        d.until_game(Duration::from_secs(120));
+        assert!(d.app.run_frames >= before, "the run's time went on: {} < {before}", d.app.run_frames);
+        assert_eq!(d.app.run_deaths, 2);
     }
 
     /// A picture of the app now, with HARRY_SCENE_DUMP=<dir>.

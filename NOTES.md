@@ -2806,9 +2806,12 @@ Where the port deliberately differs from the original (the game logic in
   ("Deaths: n").
 - **Level selection** (rule 3). Every level with its name, the screen at
   its start and the records (`records.json`): first, best and latest
-  done run with its deaths. A run is from the level's start to its exit,
-  deaths included; its time counts the game's frames (30 a second) while
-  playing (decided for Harry 2026-11-20; open to change). A level chosen
+  done run with its deaths. A run is from the level's start to its exit;
+  its time counts the game's frames (30 a second) while playing. A death
+  that starts the level from its beginning starts the time from 0 again,
+  one that goes on from a copier save in the level keeps it; the run's
+  deaths are counted either way (decided 2026-12-17, for every port:
+  the time restarts only where the whole level does). A level chosen
   there starts a new game at it (72 / 72 / 72, score 0), with its story,
   and with the guns the levels before it hold (decided 2026-12-09,
   `crates/harry/src/carry.rs`): in the original Harry carries them from

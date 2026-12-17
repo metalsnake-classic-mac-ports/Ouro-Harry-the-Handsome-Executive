@@ -6,9 +6,6 @@ git history.
 ## Game
 
 ## Rules for all ports (`../CLAUDE.md`, "How every port plays", 2026-11-12)
-- [ ] What counts as a run's time: for now from the level's start to its exit, deaths
-      included, the game's frames while playing (NOTES.md, "Port improvements"); confirm
-      or change
 - [ ] Game speed apart from the frame rate: the picture at the display's rate, the game at
       30 frames a second; sprites drawn between game frames
 - [ ] Fan datasets: graphics in higher resolution and with more animation steps, sounds,
