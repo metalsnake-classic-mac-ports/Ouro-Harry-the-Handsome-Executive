@@ -15,7 +15,7 @@ use harry_original::hlvl;
 fn simple_kinds_match_the_original() {
     let Some(res) = installed("Episode 1.bin") else { return };
     let level1 = hlvl::read(res.get(b"Hlvl", 1).unwrap()).unwrap();
-    for kind in ["bonus", "item", "exit", "door"] {
+    for kind in ["bonus", "item", "exit", "door", "hazard"] {
         let Some(text) = recording(&format!("kinds/{kind}"), "emu_kinds.py") else { return };
         let mut tally = Tally::new(kind, 5);
         for line in text.lines().skip(1) {
@@ -31,6 +31,8 @@ fn simple_kinds_match_the_original() {
             match kind {
                 "bonus" => setup_bonus(&mut sp),
                 "item" => setup_item(&mut sp),
+                // its task and hit task do nothing
+                "hazard" => harry_core::hazard::setup_hazard(&mut sp),
                 "door" => {
                     setup_door(&mut sp);
                     let e: Vec<i16> = f[6].split(':').map(|x| x.parse().unwrap()).collect();

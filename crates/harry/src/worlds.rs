@@ -252,8 +252,8 @@ mod tests {
 
     /// Every world of the fan archive is added as a player adds it, loads,
     /// and plays: each level starts, draws and runs 30 frames; the first
-    /// level runs 600 frames with Harry turning, scooting and kicking. The
-    /// object ids the port cannot make yet are listed. A debug build runs
+    /// level runs 600 frames with Harry turning, scooting and kicking; the
+    /// port makes every object they place. A debug build runs
     /// 5 and 60 frames (the full run takes 6 minutes there, 25 s with
     /// `--release`).
     #[test]
@@ -353,5 +353,6 @@ mod tests {
             eprintln!("object {id} not made ({} levels): {}", at.len(), at.join(", "));
         }
         assert!(problems.is_empty(), "{}", problems.join("\n"));
+        assert!(missing_objects.is_empty(), "objects the port cannot make: {:?}", missing_objects.keys().collect::<Vec<_>>());
     }
 }

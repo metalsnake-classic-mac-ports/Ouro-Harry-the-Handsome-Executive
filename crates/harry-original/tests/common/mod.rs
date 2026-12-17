@@ -47,6 +47,7 @@ pub fn task_name(t: Option<Task>) -> &'static str {
         Some(Task::Boss) => "HandleBossSprite",
         Some(Task::BossDeath) => "HandleBossSpriteDeath",
         Some(Task::Desk) => "HandleDeskSprite",
+        Some(Task::Hazard) => "HandleHazardSprite",
     }
 }
 
@@ -83,6 +84,7 @@ pub fn hit_name(t: Option<HitTask>) -> &'static str {
         Some(HitTask::Blob) => "HitBlobSprite",
         Some(HitTask::Boss) => "HitBossSprite",
         Some(HitTask::Desk) => "HitDeskSprite",
+        Some(HitTask::Hazard) => "HitHazardSprite",
     }
 }
 

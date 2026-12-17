@@ -11,7 +11,7 @@ use harry_original::hlvl;
 /// The object ids whose kinds the port has (as the recorder's filter).
 fn ported(k: i16) -> bool {
     matches!(k, 500 | 501 | 601 | 700..=799 | 900..=949 | 1000..=1049 | 1609 | 1619 | 1629 | 1639 | 2301..=2304
-        | 3000 | 3100 | 3101 | 9199 | 9200 | 9300 | 9600 | 9800 | 9401..=9499 | 9700..=9799 | 9990..=9999
+        | 3000 | 3001 | 3100 | 3101 | 9199 | 9200 | 9300 | 9600 | 9800 | 9401..=9499 | 9700..=9799 | 9990..=9999
         | 11001..=19999 | 21000.. | 550 | 560 | 1601 | 1611 | 1621 | 1631 | 950..=999 | 1300..=1449 | 1800..=1849
         | 2000..=2099 | 4200..=4299 | 9500..=9599 | 9900..=9909 | 3900..=3999 | 5000..=5999 | 1850..=1999 | 6000..=6099 | 1100..=1299 | 1700..=1799 | 2200..=2299)
 }
@@ -138,6 +138,11 @@ fn level_start_and_idle_sprites_match_the_original() {
     let mut tally = Tally::new("world", 8);
     for (a, i, b) in named_cases(&text) {
         let mut level = levels[i.str("level").parse::<usize>().unwrap() - 1].clone();
+        if i.str("hazards") != "-" {
+            for k in i.str("hazards").split(',') {
+                level.sprites[k.parse::<usize>().unwrap()].id = 3001;
+            }
+        }
         let mut rng = Random::new(i.u32("seed"));
         let mut w = World::default();
         let missing = w.setup_level_sprites(&level, &mut rng);

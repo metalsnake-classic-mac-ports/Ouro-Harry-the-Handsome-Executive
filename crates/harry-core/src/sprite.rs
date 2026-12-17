@@ -51,6 +51,8 @@ pub enum Task {
     BossDeath,
     /// `HandleDeskSprite`: does nothing.
     Desk,
+    /// `HandleHazardSprite`: does nothing.
+    Hazard,
 }
 
 /// A sprite's collision routine (`sp->hitTask`).
@@ -90,6 +92,8 @@ pub enum HitTask {
     Boss,
     /// `HitDeskSprite`: does nothing.
     Desk,
+    /// `HitHazardSprite`: does nothing.
+    Hazard,
 }
 
 /// A sprite's tile collision routine (`sp->hitTileTask`).

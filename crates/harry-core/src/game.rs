@@ -1216,7 +1216,7 @@ impl Game {
                 self.death_events(dev);
                 sp = std::mem::take(&mut self.world.sprites.recs[i]);
             }
-            Some(Task::Exit | Task::Stairs | Task::Desk) | None => {}
+            Some(Task::Exit | Task::Stairs | Task::Desk | Task::Hazard) | None => {}
         }
         self.world.sprites.recs[i] = sp;
         self.sprite_events(events);
@@ -1303,7 +1303,7 @@ impl Game {
             }
             Some(HitTask::MailGuy) => crate::mailguy::hit_mail_guy(&sp, &mut o),
             Some(HitTask::Button) => hit_button(&mut sp, &o, &mut events),
-            Some(HitTask::Bonus | HitTask::Item | HitTask::Stairs | HitTask::SlidingDoor | HitTask::FirePipe | HitTask::Desk) | None => {}
+            Some(HitTask::Bonus | HitTask::Item | HitTask::Stairs | HitTask::SlidingDoor | HitTask::FirePipe | HitTask::Desk | HitTask::Hazard) | None => {}
             Some(t) => panic!("hit task {t:?} is not in the frame yet"),
         }
         self.world.sprites.recs[a] = sp;

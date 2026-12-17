@@ -33,7 +33,8 @@ INITS = ("InitBonusSprite", "InitItemSprite", "InitExitSprite", "InitDoorSprite"
 # the props' faces as InitFaces loads them (its other faces need more Toolbox)
 PROP_FACES = {0x10065A60: 6034, 0x10065A5C: 6035, 0x10065A58: 6036, 0x10065A54: 6037,
               0x10065A40: 6051, 0x10065A3C: 6052, 0x10065A38: 6053, 0x10065A34: 6054,
-              0x10065A0C: 6041, 0x10065A04: 6042, 0x10065A00: 6043, 0x100659FC: 6044}     # the fire pipes
+              0x10065A0C: 6041, 0x10065A04: 6042, 0x10065A00: 6043, 0x100659FC: 6044,     # the fire pipes
+              0x10065A18: 6032}                                                            # the hazard (tacks)
 CASES = 3000
 
 
@@ -44,7 +45,7 @@ def ported(k):
             or k in (550, 560, 1601, 1611, 1621, 1631) or 950 <= k <= 999 or 1300 <= k <= 1449 or 1800 <= k <= 1849
             or 2000 <= k <= 2099 or 4200 <= k <= 4299 or 9500 <= k <= 9599 or 9900 <= k <= 9909
             or 3900 <= k <= 3999 or 5000 <= k <= 5999 or 1850 <= k <= 1999 or 6000 <= k <= 6099
-            or 1100 <= k <= 1299 or 1700 <= k <= 1799 or 2200 <= k <= 2299)
+            or 1100 <= k <= 1299 or 1700 <= k <= 1799 or 2200 <= k <= 2299 or k == 3001)
 
 
 def s16(v):
@@ -76,6 +77,9 @@ def main():
     datas = [open(f"{work}/res/Episode_1/Hlvl_{n}.bin", "rb").read() for n in range(1, 16)]
     mark = m.heap
     rnd = random.Random("world")
+    # a third of the cases: some entries made hazards (3001; Episode 1 has
+    # none), by their own generator so the other inputs stay as they were
+    rnd_hazards = random.Random("hazards")
     fmt = lambda d: " ".join(f"{k}={v}" for k, v in d.items())
     out = open(f"{work}/diff/world.txt", "w")
     out.write("# level start, idle sprites, EraseSprites: name=value inputs -> state\n")
@@ -86,6 +90,10 @@ def main():
         for i in range(256):
             if data[0x10000 + i * 16] and not ported(struct.unpack(">h", data[0x10002 + i * 16:0x10004 + i * 16])[0]):
                 data[0x10000 + i * 16] = 0
+        present = [i for i in range(256) if data[0x10000 + i * 16]]
+        hazards = sorted(rnd_hazards.sample(present, min(len(present), rnd_hazards.randint(1, 4)))) if rnd_hazards.random() < 1 / 3 else []
+        for i in hazards:
+            data[0x10002 + i * 16:0x10004 + i * 16] = struct.pack(">h", 3001)
         lvl = m.load_level(bytes(data))
         start = struct.unpack(">hh", data[0x120F4:0x120F8])          # (v, h) of the player's start
         st = {"level": lv, "seed": rnd.randint(1, 0x7FFFFFFE), "frames": rnd.choice([0, 1, 2, rnd.randint(0, 30)])}
@@ -101,6 +109,7 @@ def main():
                 kill = f"{rnd.randint(0, 30)}:{rnd.choice(['f', 't'])}"
             steps.append(f"{vv}:{vh}:{kill}")
         st["steps"] = ",".join(steps) or "-"
+        st["hazards"] = ",".join(map(str, hazards)) or "-"
         m.rand_seed = st["seed"]
         # a fresh SAT: no sprites, no free records
         m.w32(sat + 0x78, 0)

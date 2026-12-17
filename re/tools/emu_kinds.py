@@ -34,6 +34,8 @@ KINDS = {
              [9990, 9991, 9992, 9993, 9994, 9995, 9996, 9999]),
     "door": ("InitDoorSprite", "SetupDoorSprite", "HandleDoorSprite", "HitDoorSprite",
              [901, 902, 903, 911, 912, 913, 921, 922, 923, 931, 932, 933, 900, 904, 934]),
+    # (last: the kinds before keep their cases)
+    "hazard": ("InitHazardSprite", "SetupHazardSprite", "HandleHazardSprite", "HitHazardSprite", [3001]),
 }
 TV_OTHER = {1: TV_PLAYER, 2: 0x10067194, 3: TV_PLAYER, 4: 0x100672FC, 5: 0x100671BC}
 CASES = 3000

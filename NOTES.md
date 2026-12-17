@@ -1706,6 +1706,22 @@ soda can, 11999 power of the swivel (charged; fires a player shot costing
   cooldown) −10, >> 4; 2281 favor −4, >> 5, 5; 2291 −7, >> 5, 5; other
   2001–2999 −4, >> 5, 3.
 
+### The hazard (3001)
+
+- Thumbtacks on the floor: `InitFaces` loads cicn 3001 as HrSp 6032
+  (`_DAT_10065a18`), `GenerateSprite` adds the entry with
+  `AddIdleSprite` at even h and v with that face. `SetupHazardSprite`
+  (0x1003fb80): `InitSprite`, dir 0, its task and hit task, no tile
+  task, hot rect (8, 8, 24, 24), face 0, `at` = pos, +0x8b = 0; the idle
+  slot keeps face 6032, so the tacks show once the sprite is active.
+  `InitHazardSprite`, `HandleHazardSprite` and `HitHazardSprite` are
+  empty, and the only test for the hazard's task is in `HitPlayerSprite`,
+  whose chain leaves it out: the tacks hurt nobody (BUGS.md). Other
+  kinds treat a hazard as any sprite they do not name (a kind-4 shot
+  bursts on it). Ported in `harry_core::hazard`; `emu_kinds.py` (setup,
+  frames, hit) and `emu_world.py` (a third of its cases turn level
+  entries into hazards) match the original.
+
 ### Harry touches a sprite (`HitPlayerSprite`)
 
 - Called by `CheckPlayerCollision`; nothing when Harry or the other
@@ -1980,9 +1996,10 @@ icons, one `HrSG` saved game): no faces, no texts of their own beyond
   the 55 world files of the archive (54 worlds and *Anniversary World*
   once more as MacBinary, another version) are added as a player adds
   them, load, and every level (406) starts, draws and runs some frames
-  without a fault. The one object the port cannot make is the hazard
-  (3001, not in Episode 1): Harry's Day Out 3, HarryWorld N 3 2,
-  SwivelWorld (v.3) 1, The Dark Side of the Swivel 4 and 6. The test
+  without a fault, and the port makes every object they place. The one
+  kind Episode 1 lacks, the hazard (3001), is in Harry's Day Out 3,
+  HarryWorld N 3 2, SwivelWorld (v.3) 1, The Dark Side of the Swivel 4
+  and 6 (see "The hazard"). The test
   found that the file chooser crashed on files that are no resource fork
   (`Resources::parse` read past the end; now any bytes give an error), and
   that adding was slow with many worlds (each one was read whole to find
