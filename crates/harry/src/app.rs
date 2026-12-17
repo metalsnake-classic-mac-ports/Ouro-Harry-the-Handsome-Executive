@@ -69,6 +69,9 @@ pub struct Snap {
     deaths: u32,
     run_frames: u32,
     run_deaths: u32,
+    /// The run's time at the level's last copier save
+    #[serde(default)]
+    copier_frames: u32,
     /// The game's frames played (when the next snapshot is due)
     frames: u64,
 }
@@ -205,6 +208,9 @@ pub struct App<'a> {
     deaths: u32,
     run_frames: u32,
     run_deaths: u32,
+    /// The run's time when the copier saved: a death from there goes on
+    /// with it.
+    copier_frames: u32,
     frames: u64,
     /// A game is under way (kept when it is left).
     in_game: bool,
@@ -301,6 +307,7 @@ impl<'a> App<'a> {
             deaths: 0,
             run_frames: 0,
             run_deaths: 0,
+            copier_frames: 0,
             frames: 0,
             in_game: direct,
             pause_under: None,
@@ -375,7 +382,7 @@ impl<'a> App<'a> {
     }
 
     fn snap(&self) -> Snap {
-        Snap { level: self.level, game: self.game.clone(), deaths: self.deaths, run_frames: self.run_frames, run_deaths: self.run_deaths, frames: self.frames }
+        Snap { level: self.level, game: self.game.clone(), deaths: self.deaths, run_frames: self.run_frames, run_deaths: self.run_deaths, copier_frames: self.copier_frames, frames: self.frames }
     }
 
     fn apply(&mut self, s: Snap) {
@@ -384,6 +391,7 @@ impl<'a> App<'a> {
         self.deaths = s.deaths;
         self.run_frames = s.run_frames;
         self.run_deaths = s.run_deaths;
+        self.copier_frames = s.copier_frames;
         self.frames = s.frames;
         self.score = ScoreShown::default();
         self.in_game = true;
@@ -397,6 +405,7 @@ impl<'a> App<'a> {
         self.deaths = 0;
         self.run_frames = 0;
         self.run_deaths = 0;
+        self.copier_frames = 0;
         self.frames = 0;
         self.rewind.clear();
         self.in_game = true;
@@ -748,10 +757,12 @@ impl<'a> App<'a> {
         let screen = render::draw(self.data, &self.game);
         let current = self.game.counter.current;
         let mut save = self.game.session.save.clone();
-        if !(save.copier && save.level == current) {
-            // the level from its start: its run starts again too, the time
-            // from 0 (the deaths stay counted); from a copier save the time
-            // goes on (decided 2026-12-17)
+        // the run's time as the game it goes on from had it: at the level's
+        // start 0, at a copier save its time then (the deaths stay
+        // counted; decided 2026-12-17)
+        if save.copier && save.level == current {
+            self.run_frames = self.copier_frames;
+        } else {
             self.run_frames = 0;
             let st = &self.game.level_start;
             save.copier = false;
@@ -1357,6 +1368,7 @@ impl<'a> App<'a> {
             FrameEnd::Running => {
                 // a copier save is a snapshot of its own (rule 6)
                 if self.game.session.save_pending && self.game.session.save.copier {
+                    self.copier_frames = self.run_frames;
                     self.take_snapshot(true);
                 } else if self.rewind.due(self.frames) {
                     self.take_snapshot(false);
@@ -1930,7 +1942,7 @@ mod tests {
         // from a copier save the run's time goes on
         d.run(Duration::from_secs(2));
         d.app.game.copier_save_game(1);
-        d.run(Duration::from_millis(500));
+        d.run(Duration::from_secs(2));
         let before = d.app.run_frames;
         assert!(before > 30, "{before}");
         d.app.game.g.comfort = 0;
@@ -1942,7 +1954,9 @@ mod tests {
         }
         assert_eq!(d.app.deaths, 2);
         d.until_game(Duration::from_secs(120));
-        assert!(d.app.run_frames >= before, "the run's time went on: {} < {before}", d.app.run_frames);
+        let at_copier = d.app.copier_frames;
+        assert!(at_copier > 30 && at_copier < before, "{at_copier}");
+        assert!(d.app.run_frames >= at_copier && d.app.run_frames < before, "the run's time from the copier's: {} ({at_copier}, {before})", d.app.run_frames);
         assert_eq!(d.app.run_deaths, 2);
     }
 

@@ -2809,8 +2809,9 @@ Where the port deliberately differs from the original (the game logic in
   done run with its deaths. A run is from the level's start to its exit;
   its time counts the game's frames (30 a second) while playing. A death
   that starts the level from its beginning starts the time from 0 again,
-  one that goes on from a copier save in the level keeps it; the run's
-  deaths are counted either way (decided 2026-12-17, for every port:
+  one that goes on from a copier save in the level goes on from the time
+  the copier saved at (as the game does: the time belongs to the state
+  played on from); the run's deaths are counted either way (decided 2026-12-17, for every port:
   the time restarts only where the whole level does). A level chosen
   there starts a new game at it (72 / 72 / 72, score 0), with its story,
   and with the guns the levels before it hold (decided 2026-12-09,
