@@ -351,10 +351,12 @@ impl Manifest {
     }
 
     /// The manifest of a graphics mod converted from a graphics file of
-    /// the original era (a `Harry Graphics` replaced).
+    /// the original era (a `Harry Graphics` replaced). Its id ends in
+    /// `-graphics`: a fan game's world and graphics share their name.
     pub fn converted_mod(name: &str, port_version: &str) -> Manifest {
         Manifest {
             kind: ouro_pack::Kind::Mod,
+            id: format!("{}-graphics", pack_id(name)),
             description: format!("The graphics \"{name}\", converted from its graphics file."),
             ..Manifest::converted(name, port_version)
         }

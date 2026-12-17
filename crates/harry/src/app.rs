@@ -2040,9 +2040,9 @@ mod tests {
             assert!(lines.iter().any(|l| l.text == "Worlds & Graphics"), "{lines:?}");
             dump(&d, "worlds_graphics_added");
             d.press(Scancode::Return, Mod::NOMOD);
-            assert_eq!(d.app.switch_mods.take(), Some(vec!["inverted-harry".to_string()]));
+            assert_eq!(d.app.switch_mods.take(), Some(vec!["inverted-harry-graphics".to_string()]));
             // on: not removed; Return asks to switch it off
-            d.app.worlds.as_mut().unwrap().mods = vec!["inverted-harry".into()];
+            d.app.worlds.as_mut().unwrap().mods = vec!["inverted-harry-graphics".into()];
             d.press(Scancode::Delete, Mod::NOMOD);
             assert!(lines_of(&d).contains(&"Switch it off to remove it".to_string()), "{:?}", lines_of(&d));
             d.press(Scancode::Return, Mod::NOMOD);

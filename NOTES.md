@@ -1980,6 +1980,17 @@ icons, one `HrSG` saved game): no faces, no texts of their own beyond
   (`world/`) are listed without a size: they are the world's, not the
   game's, and a world pack's pictures of the same ids have other sizes
   (4 of the 54 worlds).
+- **On the command line** (2026-12-17): `ouro-harry --convert FILE...
+  [--to FOLDER]` runs the WORLDS page's `worlds::add` on each file (a
+  folder: every file `worlds::note` knows in it), writing the packs into
+  FOLDER. It sits in the game, not in `ouro-harry-extract`: a pack's
+  preview is the start of its first level as the game draws it, and the
+  renderer is the frontend's. Over the whole fan archive (55 world files
+  and InvertedHARRY's two files) it takes 7 s in a release build. A file
+  named as the game's own (`Episode 1`, `Harry Graphics`) takes its
+  folder's name (Robot Wars, Inverted Harry); a graphics pack's id ends
+  in `-graphics`, so a fan game's world and graphics, sharing a name,
+  keep apart.
 - **Graphics mods** (2026-12-17; `harry_original::graphics`,
   `pack::write_mod` / `read_with_mods`). InvertedHARRY's `Harry
   Graphics` differs from the original's in two resources only: PICT 180

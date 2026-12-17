@@ -115,6 +115,10 @@ For testing:
   colours), after the frames (default 1).
 - `ouro-harry --catalogue` prints the list of the game's files that fan packs
   are checked against (for the pack library).
+- `ouro-harry --convert FILE... [--to FOLDER]` turns world and graphics files
+  of the original into world and graphics packs, as the Worlds page adds
+  them (the current folder by default); a folder given is searched, so a
+  whole fan archive converts at once.
 
 The data pack is made from the original game, Harry the Handsome
 Executive 1.0.1 (installed on a classic Mac or in SheepShaver, its files

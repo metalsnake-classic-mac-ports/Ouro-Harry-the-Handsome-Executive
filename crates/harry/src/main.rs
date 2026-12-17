@@ -22,7 +22,9 @@
 //! (`script`; `gui-test.sh` runs a whole game that way), `OURO_PREFS`
 //! keeps the settings, records and saves in another folder;
 //! `--catalogue` prints the list of files fan packs are checked against
-//! (`harry_data::pack::catalogue`);
+//! (`harry_data::pack::catalogue`); `--convert FILE... [--to FOLDER]`
+//! turns world and graphics files of the original into packs, as the
+//! WORLDS page does (`convert_files`);
 //! `cargo run -p harry --example audio_probe` shows how SDL drives the
 //! audio callback.
 
@@ -198,6 +200,70 @@ fn load_data(arg: Option<&String>) -> Result<(Vec<u8>, GameData)> {
     Ok((BUNDLED.to_vec(), harry_data::pack::read(BUNDLED).context("the built-in game data")?))
 }
 
+/// `--convert FILE... [--to FOLDER]`: each file - a world or graphics
+/// file of the original, or a pack; in a folder given, every such file in
+/// it and below (`worlds::note`) - becomes a pack in the folder, as the
+/// WORLDS page adds it (`worlds::add`: the same checks, names and
+/// previews; a file converted before is refused). Against the data pack
+/// without mods; Err when any file fails.
+fn convert_files(args: &[String]) -> Result<()> {
+    let (mut files, mut folder) = (Vec::new(), PathBuf::from("."));
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        if arg == "--to" {
+            folder = PathBuf::from(rest.next().ok_or_else(|| anyhow!("--to needs a folder"))?);
+        } else if Path::new(arg).is_dir() {
+            files.extend(worlds_in(Path::new(arg)));
+        } else {
+            files.push(PathBuf::from(arg));
+        }
+    }
+    if files.is_empty() {
+        return Err(anyhow!("usage: ouro-harry --convert FILE... [--to FOLDER]"));
+    }
+    let (_, plain) = load_data(None)?;
+    let loaded = Loaded::new(&plain)?;
+    let bounds: std::collections::HashMap<i16, [i16; 4]> = plain.faces.iter().map(|(&id, f)| (id, f.bounds)).collect();
+    let face_bounds = |f: i16| bounds.get(&f).copied().unwrap_or([0; 4]);
+    let assets = loaded.assets(&face_bounds);
+    let mut failed = 0;
+    for file in &files {
+        match worlds::add(file, &plain, &assets, &folder) {
+            Ok(pack) => {
+                let what = match (pack.is_mod(), pack.levels) {
+                    (true, _) => "graphics".to_string(),
+                    (false, 1) => "world, 1 level".to_string(),
+                    (false, levels) => format!("world, {levels} levels"),
+                };
+                println!("{}: {} ({what}) -> {}", file.display(), pack.name, pack.file.display());
+            }
+            Err(e) => {
+                eprintln!("{}: {e}", file.display());
+                failed += 1;
+            }
+        }
+    }
+    if failed > 0 {
+        return Err(anyhow!("{failed} of {} files not converted", files.len()));
+    }
+    Ok(())
+}
+
+/// The world and graphics files and packs in `dir` and below, sorted.
+fn worlds_in(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(worlds_in(&path));
+        } else if worlds::note(&path).is_some() {
+            found.push(path);
+        }
+    }
+    found.sort();
+    found
+}
+
 /// The game data with the graphics mods of the settings over it (`None`:
 /// none on). A mod that is gone is dropped from the settings; when they do
 /// not load, all go, with a line for the WORLDS page.
@@ -338,13 +404,17 @@ usage: ouro-harry [DATA] [LEVEL]
        ouro-harry --screenshot OUT.bmp [LEVEL] [FRAMES]
        ouro-harry --level-map OUT.png [LEVEL] [FRAMES]
        ouro-harry --catalogue
+       ouro-harry --convert FILE... [--to FOLDER]
        ouro-harry --version | --help
 
 The game data is built in; DATA, a data pack made by ouro-harry-extract,
 replaces it (so do HARRY_DATA and ouro-harry-data.zip next to the program
 or in the current folder). LEVEL starts that level at once. --catalogue
 prints the list of the game's files that fan packs are checked against
-(for the pack library).
+(for the pack library). --convert turns custom worlds and replaced Harry
+Graphics files of the original into world and graphics packs in FOLDER
+(the current folder by default), as the WORLDS page adds them; a pack
+given is checked and copied, a folder searched for such files.
 
 Keys: left / right turn, down scoots, up inches, Space kicks, Control
 selects an item, Option (Alt) uses it, 1-4 pick a weapon, Tab shows the
@@ -364,6 +434,9 @@ fn main() -> Result<()> {
     if args.get(1).map(String::as_str) == Some("--catalogue") {
         print!("{}", harry_data::pack::catalogue(BUNDLED, env!("CARGO_PKG_VERSION"))?.to_text());
         return Ok(());
+    }
+    if args.get(1).map(String::as_str) == Some("--convert") {
+        return convert_files(&args[2..]);
     }
     let level_map = args.get(1).map(String::as_str) == Some("--level-map");
     let screenshot = (args.get(1).map(String::as_str) == Some("--screenshot") || level_map).then(|| {
@@ -836,4 +909,43 @@ fn picture(data: &GameData, game: &Game, score: &ScoreShown, shown: Option<&ball
         lines.extend(balloon::draw(&mut image, s));
     }
     (image, lines)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `--convert` on InvertedHARRY's folder (from the fan archive, in the
+    /// gitignored `re/work`): its world and its graphics become two packs
+    /// named after the folder; converting them again is refused, and so is
+    /// a file that is neither.
+    #[test]
+    fn convert_files_makes_a_world_and_a_graphics_pack() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let inverted = root.join("re/work/x/inverted");
+        if !inverted.exists() {
+            eprintln!("{}: missing, test skipped", inverted.display());
+            return;
+        }
+        let folder = std::env::temp_dir().join(format!("ouro-harry-convert-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let args = |extra: &[&Path]| -> Vec<String> {
+            let mut args: Vec<String> = extra.iter().map(|p| p.display().to_string()).collect();
+            args.extend(["--to".to_string(), folder.display().to_string()]);
+            args
+        };
+        convert_files(&args(&[&inverted])).unwrap();
+        let mut packs: Vec<(String, String, bool)> =
+            worlds::installed(&folder).into_iter().map(|p| (p.id.clone(), p.name.clone(), p.is_mod())).collect();
+        packs.sort();
+        assert_eq!(
+            packs,
+            [("inverted-harry".to_string(), "Inverted Harry".to_string(), false), ("inverted-harry-graphics".to_string(), "Inverted Harry".to_string(), true)]
+        );
+        assert!(convert_files(&args(&[&inverted])).is_err(), "converted twice");
+        assert!(convert_files(&args(&[&root.join("README.md")])).is_err(), "not a world");
+        assert_eq!(worlds::installed(&folder).len(), 2);
+        assert!(convert_files(&[]).is_err());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 }

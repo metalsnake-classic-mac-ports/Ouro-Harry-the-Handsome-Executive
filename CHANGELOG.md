@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instruments Episode 1 does not).
 - `ouro-harry --catalogue` prints the list of the game's files that fan packs are checked
   against (for the pack library).
+- `ouro-harry --convert FILE... [--to FOLDER]` converts world and graphics files of the
+  original (or whole folders of them) into packs without the menu.
 
 ### Changed
 

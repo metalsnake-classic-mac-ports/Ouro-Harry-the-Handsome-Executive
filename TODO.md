@@ -17,13 +17,12 @@ git history.
 - [ ] The original's own fan files as datasets (decided 2026-11-19): a custom world
       (`Hwld`, 54 in the fan archive) or a replaced data file (`Hrdt`: InvertedHARRY's
       `Harry Graphics`) is converted by the extract tool's code and kept as an Ouro fan
-      dataset in the settings folder; also by the extract tool on the command line.
+      dataset in the settings folder; on the command line `ouro-harry --convert`.
       Worlds are picked on a "Worlds" page of Harry's own menu (decided 2026-12-16), not
       in the game library. Steps (findings in NOTES.md, "Custom worlds"; the converter
       `harry_original::world`, the world packs `pack::write_world` / `read_world`,
-      the name card, the worlds' tunes, the WORLDS page and graphics mods are done):
-  1. [ ] The extract tool converts a world or graphics file on the command line too
-  2. [ ] A few worlds compared with the original in the emulator (also a world's tune
+      the name card, the worlds' tunes, the WORLDS page, graphics mods and `--convert` are done):
+  1. [ ] A few worlds compared with the original in the emulator (also a world's tune
          with QuickTime in SheepShaver)
 - [ ] Gamepad (rule 10, decided 2026-11-12): stick / d-pad and buttons for Harry's
       actions, set on the keys page; the menus by gamepad too. Maybe later shared by all

@@ -180,13 +180,14 @@ fn start_view(data: &GameData, assets: &Assets) -> Vec<u8> {
     rgb
 }
 
-/// A name for what a file brings: the file's, or for a `Harry Graphics`
-/// its folder's (InvertedHARRY's is "Inverted Harry ƒ").
+/// A name for what a file brings: the file's, or for a file named as the
+/// game's own (`Harry Graphics`, `Episode 1`) its folder's
+/// (InvertedHARRY's is "Inverted Harry ƒ", Robot Wars' "Robot Wars").
 fn name_of(path: &Path) -> String {
     let stem = path.file_stem().map_or("World".to_string(), |s| s.to_string_lossy().into_owned());
     let folder = path.parent().and_then(|p| p.file_name()).map(|s| s.to_string_lossy().trim_end_matches(['ƒ', ' ']).to_string());
     match folder {
-        Some(f) if stem.eq_ignore_ascii_case("Harry Graphics") && !f.is_empty() => f,
+        Some(f) if ["Harry Graphics", "Episode 1"].iter().any(|own| stem.eq_ignore_ascii_case(own)) && !f.is_empty() => f,
         _ => stem,
     }
 }
