@@ -8,8 +8,9 @@
 //! - `hold=<name>` / `release` the game's held keys;
 //! - `caps=on` / `caps=off` caps lock;
 //! - `focus=lost` the window loses the focus;
+//! - `drop=<path>` a file dropped on the window (`%20` for a space);
 //! - `shot=<name>` the picture (with its texts) to `HARRY_SHOTS/<name>.bmp`;
-//! - `quit`.
+//! - `quit` as the system's quit (the game is kept).
 //!
 //! Example: `HARRY_SCRIPT="3:key=N 5:key=Space 30:shot=game 31:quit"`.
 
@@ -27,6 +28,7 @@ pub enum Action {
     Release,
     Caps(bool),
     FocusLost,
+    Drop(String),
     Shot(String),
     Quit,
 }
@@ -63,6 +65,7 @@ impl Script {
                 "release" => Action::Release,
                 "caps" => Action::Caps(arg == "on"),
                 "focus" => Action::FocusLost,
+                "drop" => Action::Drop(arg.replace("%20", " ")),
                 "shot" => Action::Shot(arg.to_string()),
                 "quit" => Action::Quit,
                 _ => return Err(anyhow!("HARRY_SCRIPT: {item}: unknown step")),
@@ -116,6 +119,11 @@ impl Held {
         }
         input
     }
+}
+
+/// The event of a file dropped on the window.
+pub fn drop_file(path: String) -> Event {
+    Event::DropFile { timestamp: 0, window_id: 0, filename: path }
 }
 
 /// The focus-lost event.

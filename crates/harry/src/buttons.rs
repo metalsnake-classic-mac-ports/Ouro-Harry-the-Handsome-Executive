@@ -1,5 +1,5 @@
 //! The main menu's buttons, the original's six and the port's (LEVELS,
-//! TIMELINE) in the same look: green LCD letters with a red bullet, lit
+//! WORLDS, TIMELINE) in the same look: green LCD letters with a red bullet, lit
 //! up while pressed. The original draws its buttons released in PICT 130
 //! (and as PICT 4911–4916) and pressed as PICT 4901–4906; the port's
 //! labels are set from the letters of those pictures. The original has no
@@ -24,6 +24,7 @@ pub enum Button {
     NewGame,
     Continue,
     Levels,
+    Worlds,
     Timeline,
     Instructions,
     Options,
@@ -41,13 +42,14 @@ impl Button {
             Button::Options => Some(3),
             Button::Credits => Some(4),
             Button::Quit => Some(5),
-            Button::Levels | Button::Timeline => None,
+            Button::Levels | Button::Worlds | Button::Timeline => None,
         }
     }
 
     fn label(self) -> &'static str {
         match self {
             Button::Levels => "LEVELS",
+            Button::Worlds => "WORLDS",
             Button::Timeline => "TIMELINE",
             _ => "",
         }
@@ -307,7 +309,7 @@ impl Faces {
                 faces.pressed.insert(button, p.clone());
             }
         }
-        for button in [Button::Levels, Button::Timeline] {
+        for button in [Button::Levels, Button::Worlds, Button::Timeline] {
             let (released, pressed) = faces.word(button.label(), true);
             faces.released.insert(button, released);
             faces.pressed.insert(button, pressed);
@@ -388,7 +390,7 @@ mod tests {
             }
         }
         let faces = Faces::new(&data);
-        for b in [Button::Levels, Button::Timeline] {
+        for b in [Button::Levels, Button::Worlds, Button::Timeline] {
             let (r, p) = (faces.get(b, false).unwrap(), faces.get(b, true).unwrap());
             assert_eq!((r.width, r.height, p.width, p.height), (WIDTH, HEIGHT, WIDTH, HEIGHT));
             // pressed is brighter
@@ -396,8 +398,8 @@ mod tests {
             assert!(light(p) > light(r) * 3 / 2, "{b:?}");
         }
         if let Ok(dir) = std::env::var("HARRY_SCENE_DUMP") {
-            let mut c = crate::render::Canvas::new(WIDTH * 2, HEIGHT * 2, 255);
-            for (k, b) in [Button::Levels, Button::Timeline].into_iter().enumerate() {
+            let mut c = crate::render::Canvas::new(WIDTH * 2, HEIGHT * 3, 255);
+            for (k, b) in [Button::Levels, Button::Worlds, Button::Timeline].into_iter().enumerate() {
                 c.draw_picture(faces.get(b, false).unwrap(), 0, k * HEIGHT);
                 c.draw_picture(faces.get(b, true).unwrap(), WIDTH, k * HEIGHT);
             }

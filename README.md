@@ -31,9 +31,13 @@ On Windows (10 or newer, x64), download `ouro-harry-windows-x64.zip` from the
 (More info, Run anyway).
 
 ## Playing
-`ouro-harry` opens the main menu: New Game, Continue Game, Levels, Timeline
-(once a game has been started), Instructions, Options, Credits and Quit. Pick
-an entry with the mouse, its letter, or the arrows and Return.
+`ouro-harry` opens the main menu: New Game, Continue Game, Levels, Worlds,
+Timeline (once a game has been started), Instructions, Options, Credits and
+Quit. Pick an entry with the mouse, its letter, or the arrows and Return.
+
+Worlds (W) plays the custom worlds made for the original game: "Add from a
+file..." takes a world file (or drop it on the window), and Return plays the
+world chosen. Each world keeps its own records, saved games and Continue.
 
 As in every Ouro port:
 - Dying costs no game: the level starts again, and the panel counts your deaths.
@@ -70,7 +74,8 @@ size), full screen, the volumes, saving between levels and the start-up
 screens (the Ambrosia logo and the loading screen, shown at the first start;
 a key skips them). They are saved in SDL's preference folder (macOS:
 `~/Library/Application Support/MetalSnake/Ouro Harry`), together with the
-records and the kept game. `OURO_PREFS=<folder>` keeps all of them in another
+records and the kept game (an added world's in `worlds/<id>/`, the worlds
+themselves in `packs/`). `OURO_PREFS=<folder>` keeps all of them in another
 folder instead, for tests or a fresh start.
 
 The game data is built into the program. A data pack given on the command line

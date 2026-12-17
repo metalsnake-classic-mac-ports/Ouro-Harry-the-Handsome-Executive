@@ -41,6 +41,7 @@ mod script;
 mod story;
 mod text;
 mod theme;
+mod worlds;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -354,32 +355,34 @@ fn main() -> Result<()> {
     if args.get(1).is_some_and(|a| a.parse::<usize>().is_ok()) {
         args.insert(1, String::new());
     }
-    let data = load_data(args.get(1).filter(|s| !s.is_empty()))?;
-    let loaded = Loaded::new(&data)?;
+    let base = load_data(args.get(1).filter(|s| !s.is_empty()))?;
+    // the masks come from the base data: a world does not change Harry's
+    // faces or the masks
+    let loaded = Loaded::new(&base)?;
+    let pref = pref_dir();
     // the settings (the options screen), in the preference folder
     // (OURO_PREFS=<folder>: elsewhere, e.g. for the GUI test)
-    let settings_path = pref_dir().map(|d| d.join("settings.txt"));
-    let settings = settings_path.as_deref().map(options::Settings::load).unwrap_or_default();
-    let face_bounds = |f: i16| data.faces.get(&f).map_or([0; 4], |x| x.bounds);
+    let settings_path = pref.as_ref().map(|d| d.join("settings.txt"));
+    let mut settings = settings_path.as_deref().map(options::Settings::load).unwrap_or_default();
+    let face_bounds = |f: i16| base.faces.get(&f).map_or([0; 4], |x| x.bounds);
     let assets = loaded.assets(&face_bounds);
+    let fonts = text::Fonts::load();
     // a level on the command line starts it at once, else the main menu
     let direct = args.get(2).is_some();
-    let level: usize = args.get(2).and_then(|s| s.parse::<usize>().ok()).map_or(0, |n| n.clamp(1, data.levels.len()) - 1);
-    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.subsec_nanos() | 1);
-    let game = app::start_game(&data, &assets, level, carry::new_game_at(&data.levels, level), seed);
-    // the saved game, the records and the kept game: beside the settings
-    let folder = pref_dir();
-    let save_path = folder.map(|d| d.join("Harry Save.hrsg"));
-    let fonts = text::Fonts::load();
+    let level_arg = args.get(2).and_then(|s| s.parse::<usize>().ok());
+    let seed = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.subsec_nanos() | 1);
+    let (mut world_data, mut problem) = load_world(&base, &mut settings, pref.as_deref());
     if let Some((out, frames)) = screenshot {
+        let data = world_data.as_ref().unwrap_or(&base);
+        let level = level_arg.map_or(0, |n| n.clamp(1, data.levels.len()) - 1);
+        let game = app::start_game(data, &assets, level, carry::new_game_at(&data.levels, level), seed());
         if level_map {
-            return write_level_map(&data, &assets, game, &out, frames);
+            return write_level_map(data, &assets, game, &out, frames);
         }
-        return write_screenshot(&data, &assets, &fonts, game, &out, frames);
+        return write_screenshot(data, &assets, &fonts, game, &out, frames);
     }
 
     let sdl = sdl3::init()?;
-    let mixer = audio::Mixer::open(&sdl, &data);
     let video = sdl.video()?;
     let window = video
         .window("Harry the Handsome Executive", 2 * render::SCREEN_WIDTH as u32, 2 * render::SCREEN_HEIGHT as u32)
@@ -392,14 +395,88 @@ fn main() -> Result<()> {
     let creator = canvas.texture_creator();
     let mut display = Display::new(canvas, &creator)?;
     display.apply(&settings);
-    let mut app = app::App::new(&data, &assets, &fonts, settings, settings_path, save_path, mixer, game, level, direct, Instant::now());
+    // a world chosen on the WORLDS page starts the game again with it,
+    // the page over the menu at once
+    let mut restarted = false;
+    let mut played = Played {
+        script: std::env::var("HARRY_SCRIPT").ok().map(|s| script::Script::parse(&s, Instant::now())).transpose()?,
+        held: script::Held::default(),
+        shots_dir: std::env::var_os("HARRY_SHOTS").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")),
+    };
+    loop {
+        let data = world_data.as_ref().unwrap_or(&base);
+        let level = level_arg.filter(|_| !restarted).map_or(0, |n| n.clamp(1, data.levels.len()) - 1);
+        let game = app::start_game(data, &assets, level, carry::new_game_at(&data.levels, level), seed());
+        // the saved game, the records and the kept game: the world's
+        // folder (Episode 1's: beside the settings)
+        let save_path = pref.as_ref().map(|d| {
+            let dir = worlds::world_dir(d, settings.world.as_deref());
+            if let Err(e) = std::fs::create_dir_all(&dir) {
+                eprintln!("{}: {e}", dir.display());
+            }
+            dir.join("Harry Save.hrsg")
+        });
+        let mixer = audio::Mixer::open(&sdl, data);
+        let direct = direct && !restarted;
+        let mut app = app::App::new(data, &assets, &fonts, settings.clone(), settings_path.clone(), save_path, mixer, game, level, direct, Instant::now());
+        app.worlds = pref.as_ref().map(|p| app::WorldsPlace { base: &base, pref: p.clone(), current: settings.world.clone() });
+        if restarted {
+            app.show_worlds(problem.take());
+        }
+        let chosen = run(&sdl, &mut events, &mut display, &fonts, &mut app, &mut played)?;
+        settings = app.settings.clone();
+        drop(app);
+        let Some(world) = chosen else { break };
+        settings.world = world;
+        (world_data, problem) = load_world(&base, &mut settings, pref.as_deref());
+        if let Some(p) = &settings_path
+            && let Err(e) = settings.save(p)
+        {
+            eprintln!("{}: {e}", p.display());
+        }
+        restarted = true;
+    }
+    Ok(())
+}
+
+/// The data of the world chosen in the settings: an added world's over the
+/// base (`None` for Episode 1). A world that is gone or does not load falls
+/// back to Episode 1, with a line for the WORLDS page.
+fn load_world(base: &GameData, settings: &mut options::Settings, pref: Option<&Path>) -> (Option<GameData>, Option<(String, ouro_ui::Ink)>) {
+    let Some(id) = settings.world.clone() else { return (None, None) };
+    let installed = pref.map(|d| worlds::installed(&worlds::packs_dir(d))).unwrap_or_default();
+    let loaded = match installed.iter().find(|w| w.id == id) {
+        None => Err(format!("Not found: {id}")),
+        Some(w) => worlds::load(w, base).map_err(|e| {
+            eprintln!("{}: {e}", w.file.display());
+            format!("Not loaded: {}", w.name)
+        }),
+    };
+    match loaded {
+        Ok(data) => (Some(data), None),
+        Err(line) => {
+            settings.world = None;
+            (None, Some((line, ouro_ui::Ink::Accent)))
+        }
+    }
+}
+
+/// `HARRY_SCRIPT`: input played into the window (GUI tests, `script`),
+/// on across a change of worlds; `HARRY_SHOTS`: the folder of its pictures.
+struct Played {
+    script: Option<script::Script>,
+    held: script::Held,
+    shots_dir: PathBuf,
+}
+
+/// Play one world in the window until the game quits (`None`) or another
+/// world is chosen on the WORLDS page (`Some(world)`; `None` in it for
+/// Episode 1).
+fn run(sdl: &sdl3::Sdl, events: &mut sdl3::EventPump, display: &mut Display, fonts: &text::Fonts, app: &mut app::App, played: &mut Played) -> Result<Option<Option<String>>> {
+    let Played { script, held, shots_dir } = played;
     // HARRY_STATS: loop timing once a second
     let stats = std::env::var_os("HARRY_STATS").is_some();
     let (mut loops, mut busy, mut stat_start) = (0u32, Duration::ZERO, Instant::now());
-    // HARRY_SCRIPT: input played into the window (GUI tests, `script`)
-    let mut script = std::env::var("HARRY_SCRIPT").ok().map(|s| script::Script::parse(&s, Instant::now())).transpose()?;
-    let shots_dir = std::env::var_os("HARRY_SHOTS").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    let mut held = script::Held::default();
     loop {
         let loop_start = Instant::now();
         let mut polled: Vec<Event> = events
@@ -416,24 +493,32 @@ fn main() -> Result<()> {
                 match a {
                     script::Action::Key(sc, m) => polled.push(script::key_event(sc, m)),
                     script::Action::FocusLost => polled.push(script::focus_lost()),
+                    script::Action::Drop(path) => polled.push(script::drop_file(path)),
                     script::Action::Shot(name) => shots.push(name),
-                    script::Action::Quit => quit = true,
+                    // as the system's quit: the game is kept
+                    script::Action::Quit => {
+                        polled.push(Event::Quit { timestamp: 0 });
+                        quit = true;
+                    }
                     _ => {}
                 }
             }
         }
         let input = app::Input { held: keymap(&events.keyboard_state()), caps_lock: sdl.keyboard().mod_state().contains(Mod::CAPSMOD) };
         if !app.step(polled, &held.over(input), Instant::now()) || quit {
-            break;
+            return Ok(None);
+        }
+        if let Some(world) = app.switch_world.take() {
+            return Ok(Some(world));
         }
         if std::mem::take(&mut app.display_changed) {
             display.apply(&app.settings);
         }
         let (image, lines, dark) = app.compose();
         for name in shots {
-            write_picture(&shots_dir.join(format!("{name}.bmp")), &image, &lines, dark, &fonts)?;
+            write_picture(&shots_dir.join(format!("{name}.bmp")), &image, &lines, dark, fonts)?;
         }
-        display.present(&image, lines, dark, &fonts)?;
+        display.present(&image, lines, dark, fonts)?;
         if stats {
             loops += 1;
             busy += loop_start.elapsed();
@@ -444,7 +529,6 @@ fn main() -> Result<()> {
         }
         std::thread::sleep(app.wake().saturating_duration_since(Instant::now()).min(FRAME));
     }
-    Ok(())
 }
 
 /// The window: the picture as a texture scaled to it, the texts drawn at

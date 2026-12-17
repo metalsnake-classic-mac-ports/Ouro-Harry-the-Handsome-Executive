@@ -9,7 +9,8 @@
 //!
 //! The port's entries (the Ouro ports' rules 3 and 5) are buttons among
 //! the original's, in their look (`crate::buttons`): LEVELS (the level
-//! selection, also L) after CONTINUE GAME, TIMELINE (the kept game's
+//! selection, also L) after CONTINUE GAME, WORLDS (Episode 1 and the
+//! custom worlds added, also W; `crate::worlds`), TIMELINE (the kept game's
 //! snapshots, also T) when there are any; the buttons move closer to fit
 //! the panel. CONTINUE GAME plays on the kept game. Besides the mouse and
 //! the letters, the arrows choose a button (drawn lit) and Return or Space
@@ -63,6 +64,8 @@ pub enum Action {
     Levels,
     /// The kept game's snapshots
     Timeline,
+    /// The worlds (the WORLDS button, or W)
+    Worlds,
 }
 
 
@@ -134,7 +137,7 @@ impl Menu {
 
     /// The buttons from the top: the original's six with the port's.
     pub fn buttons(&self) -> Vec<Button> {
-        let mut v = vec![Button::NewGame, Button::Continue, Button::Levels];
+        let mut v = vec![Button::NewGame, Button::Continue, Button::Levels, Button::Worlds];
         if self.kept && self.snapshots {
             v.push(Button::Timeline);
         }
@@ -211,6 +214,7 @@ impl Menu {
             // the original: O / R continue, C credits
             'c' | 'r' => Button::Continue,
             'l' => Button::Levels,
+            'w' => Button::Worlds,
             't' => Button::Timeline,
             'i' => Button::Instructions,
             'o' | 'p' => Button::Options,
@@ -281,6 +285,7 @@ impl Menu {
             Button::NewGame => Some(Action::NewGame),
             Button::Continue => Some(Action::Continue),
             Button::Levels => Some(Action::Levels),
+            Button::Worlds => Some(Action::Worlds),
             Button::Timeline => Some(Action::Timeline),
             Button::Instructions => {
                 self.instructions = true;
@@ -516,18 +521,20 @@ mod tests {
         (0..10).find_map(|_| m.tick(data))
     }
 
-    /// The port's buttons among the original's: LEVELS always, TIMELINE
-    /// with a kept game's snapshots; the original's six where they were
-    /// without it (31 px apart from 44), closer with it; arrows choose,
+    /// The port's buttons among the original's: LEVELS and WORLDS always,
+    /// TIMELINE with a kept game's snapshots; closer than the original's
+    /// 31 px (24, 21 with TIMELINE: the text stays apart); arrows choose,
     /// Return takes.
     #[test]
     fn the_port_buttons() {
         let Some(data) = pack() else { return };
         let fonts = Fonts::load();
         let mut m = Menu::new();
-        assert_eq!(m.buttons().len(), 7);
+        assert_eq!(m.buttons().len(), 8);
         let tops = m.tops();
-        assert_eq!(tops.windows(2).map(|w| w[1] - w[0]).collect::<Vec<_>>(), [28; 6]);
+        assert_eq!(tops.windows(2).map(|w| w[1] - w[0]).collect::<Vec<_>>(), [24; 7]);
+        let (c, _) = m.draw(&data, &fonts);
+        dump(&c, "menu_buttons_eight");
         assert_eq!(m.key('l'), None);
         assert_eq!(after_press(&mut m, &data), Some(Action::Levels));
         // no TIMELINE: T does nothing
@@ -535,10 +542,12 @@ mod tests {
         assert_eq!(after_press(&mut m, &data), None);
         m.kept = true;
         m.snapshots = true;
-        assert_eq!(m.buttons()[3], Button::Timeline);
+        assert_eq!(m.buttons()[4], Button::Timeline);
         let tops = m.tops();
-        assert!(tops[0] >= PANEL.0 && tops[7] + crate::buttons::HEIGHT as i32 <= PANEL.1, "{tops:?}");
-        assert_eq!(tops[1] - tops[0], 24);
+        assert!(tops[0] >= PANEL.0 && tops[8] + crate::buttons::HEIGHT as i32 <= PANEL.1, "{tops:?}");
+        assert_eq!(tops[1] - tops[0], 21);
+        let (c, _) = m.draw(&data, &fonts);
+        dump(&c, "menu_buttons_timeline");
         m.key('t');
         assert_eq!(after_press(&mut m, &data), Some(Action::Timeline));
         // the arrows: Down from nothing chooses the first, Up wraps round

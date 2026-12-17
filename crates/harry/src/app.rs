@@ -21,6 +21,11 @@
 //! 5. Rewind: a snapshot every 5 seconds of play; Backspace (or TIMELINE in
 //!    the main menu, Timeline in the pause menu) shows them as a tree.
 //! 6. A copier save is a snapshot too, marked in the timeline.
+//!
+//! The WORLDS page (the main menu's WORLDS, or W): Episode 1 and the custom
+//! worlds added (`crate::worlds`), "Add from a file..." (or a file dropped
+//! on the window). Choosing another world asks the main loop for it
+//! (`App::switch_world`); it starts the game again with that world.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -96,8 +101,37 @@ pub enum After {
 /// The port's pages over the main menu.
 pub enum MenuPage {
     Levels(ouro_ui::levels::Levels),
+    /// The worlds
+    Worlds(Box<WorldsPage>),
     /// The kept game's snapshots
     Timeline(ouro_ui::timeline::Timeline),
+}
+
+/// Where the worlds are: the game's data without a custom world (Episode
+/// 1's), the preference folder, the world played (`None`: Episode 1).
+pub struct WorldsPlace<'a> {
+    pub base: &'a GameData,
+    pub pref: PathBuf,
+    pub current: Option<String>,
+}
+
+/// The WORLDS page: its list (Episode 1, the worlds added, "Add from a
+/// file..."), the file chooser when open, the line about the last file
+/// added, the previews made.
+pub struct WorldsPage {
+    list: ouro_ui::levels::Levels,
+    worlds: Vec<crate::worlds::Installed>,
+    /// (in a cell: drawing it keeps its choice in view)
+    browser: RefCell<Option<ouro_ui::browser::Browser>>,
+    message: Option<(String, ouro_ui::Ink)>,
+    previews: RefCell<HashMap<String, Option<render::Canvas>>>,
+}
+
+impl WorldsPage {
+    /// The rows: Episode 1, the worlds, "Add from a file...".
+    fn rows(&self) -> usize {
+        self.worlds.len() + 2
+    }
 }
 
 /// What can be over the game (one at a time; a new one replaces the one
@@ -176,6 +210,12 @@ pub struct App<'a> {
     /// The level selection's previews: the levels' start views, the
     /// stories' pictures.
     previews: RefCell<HashMap<Entry, render::Canvas>>,
+    /// Where the worlds are (none: no WORLDS page works, e.g. a pack given
+    /// on the command line).
+    pub worlds: Option<WorldsPlace<'a>>,
+    /// A world chosen on the WORLDS page (`Some(None)`: Episode 1): the main
+    /// loop starts the game again with it.
+    pub switch_world: Option<Option<String>>,
 }
 
 /// Command-I (Control-I off the Mac) in the game: the options, the game
@@ -255,6 +295,8 @@ impl<'a> App<'a> {
             faces: std::cell::OnceCell::new(),
             press_pending: false,
             previews: RefCell::new(HashMap::new()),
+            worlds: None,
+            switch_world: None,
         };
         app.screen = if direct {
             let scenes = scenes::Scenes::new(app.start_screen(), true, scenes::game_start(&app.game.level, true, &data.world));
@@ -458,6 +500,134 @@ impl<'a> App<'a> {
         MenuPage::Levels(l)
     }
 
+    /// The WORLDS page, on the world played (or on `chosen`, a world's id),
+    /// with a line about a file added.
+    fn worlds_page(&self, chosen: Option<&str>, message: Option<(String, ouro_ui::Ink)>) -> Option<MenuPage> {
+        let place = self.worlds.as_ref()?;
+        let worlds = crate::worlds::installed(&crate::worlds::packs_dir(&place.pref));
+        let at = chosen.or(place.current.as_deref());
+        let k = at.and_then(|id| worlds.iter().position(|w| w.id == id)).map_or(0, |k| k + 1);
+        let mut list = ouro_ui::levels::Levels::default();
+        list.select(k, SCREEN);
+        Some(MenuPage::Worlds(Box::new(WorldsPage { list, worlds, browser: RefCell::new(None), message, previews: RefCell::new(HashMap::new()) })))
+    }
+
+    /// The main menu with the WORLDS page over it (fading in, the menu's
+    /// music): where the game starts again after a world was chosen.
+    pub fn show_worlds(&mut self, message: Option<(String, ouro_ui::Ink)>) {
+        let m = self.new_menu();
+        let page = self.worlds_page(None, message);
+        let scenes = scenes::Scenes::new(self.menu_screen(&m), true, vec![scenes::Step::Music(600), scenes::Step::FadeIn(8)]);
+        self.screen = Screen::Scene { scenes, after: After::Menu(Box::new(m), page) };
+    }
+
+    /// Add a file to the worlds (`crate::worlds::add`): the WORLDS page on
+    /// it, saying how it went.
+    fn add_world(&mut self, path: &std::path::Path) {
+        let Some(place) = &self.worlds else { return };
+        let added = crate::worlds::add(path, place.base, self.assets, &crate::worlds::packs_dir(&place.pref));
+        let (chosen, message) = match added {
+            Ok(w) => (Some(w.id.clone()), (format!("Added: {}", w.name), ouro_ui::Ink::Accent)),
+            Err(e) => {
+                eprintln!("adding {}: {e}", path.display());
+                let message = (format!("Not added: {e}"), ouro_ui::Ink::Accent);
+                // the page open stays as it was (its row chosen), saying so
+                if let Screen::Menu { page: Some(MenuPage::Worlds(w)), options: None, .. } = &mut self.screen {
+                    *w.browser.get_mut() = None;
+                    w.message = Some(message);
+                    return;
+                }
+                (None, message)
+            }
+        };
+        let page = self.worlds_page(chosen.as_deref(), Some(message));
+        if let Screen::Menu { page: p, options, .. } = &mut self.screen {
+            *options = None;
+            *p = page;
+        }
+    }
+
+    /// A row of the WORLDS page taken: another world asks the main loop for
+    /// it (the game kept first), the world played closes the page, the last
+    /// row opens the file chooser.
+    fn take_world(&mut self, k: usize) {
+        let Screen::Menu { page: page @ Some(MenuPage::Worlds(_)), .. } = &mut self.screen else { return };
+        let Some(MenuPage::Worlds(w)) = page else { return };
+        let current = self.worlds.as_ref().and_then(|p| p.current.clone());
+        let chosen = match k {
+            0 => None,
+            k if k <= w.worlds.len() => Some(w.worlds[k - 1].id.clone()),
+            _ => {
+                let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"));
+                *w.browser.get_mut() = Some(ouro_ui::browser::Browser::new(ouro_ui::browser::places(&home), &crate::worlds::note));
+                return;
+            }
+        };
+        if chosen == current {
+            *page = None;
+        } else {
+            self.keep();
+            self.switch_world = Some(chosen);
+        }
+    }
+
+    /// The WORLDS page's preview of a row: Episode 1's first level (made
+    /// from the base data), a world's own; none for the last row.
+    fn world_preview(&self, w: &WorldsPage) -> Option<render::Canvas> {
+        let k = w.list.selected;
+        let place = self.worlds.as_ref()?;
+        let key = match k {
+            0 => String::new(),
+            k if k <= w.worlds.len() => w.worlds[k - 1].id.clone(),
+            _ => return None,
+        };
+        w.previews
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| match k {
+                0 => {
+                    let base = place.base;
+                    Some(render::draw(base, &start_game(base, self.assets, 0, crate::carry::new_game_at(&base.levels, 0), 1)))
+                }
+                k => crate::worlds::preview(&w.worlds[k - 1]),
+            })
+            .clone()
+    }
+
+    /// The lines under the WORLDS page's preview.
+    fn world_details(&self, w: &WorldsPage) -> Vec<(String, ouro_ui::Ink)> {
+        use ouro_ui::Ink;
+        let mut lines: Vec<(String, Ink)> = w.message.iter().cloned().collect();
+        let Some(place) = &self.worlds else { return lines };
+        let k = w.list.selected;
+        if k > w.worlds.len() {
+            lines.push(("Return: choose a file, a world of the".to_string(), Ink::Normal));
+            lines.push(("original or a world pack (or drop".to_string(), Ink::Normal));
+            lines.push(("it on the window).".to_string(), Ink::Normal));
+            return lines;
+        }
+        let id = (k > 0).then(|| w.worlds[k - 1].id.clone());
+        // the levels: those of the world played as the game has them, else
+        // the world's records file
+        let dir = crate::worlds::world_dir(&place.pref, id.as_deref());
+        let records = Records::load(Some(dir.join("records.json")), RATE);
+        let count = match k {
+            0 => place.base.levels.len(),
+            k => w.worlds[k - 1].levels,
+        };
+        let done = (1..=count as i32).filter(|&n| records.done(n)).count();
+        lines.push((format!("{count} levels, {done} done"), Ink::Normal));
+        if id == place.current {
+            lines.push(("Playing now".to_string(), Ink::Accent));
+        } else {
+            lines.push(("Return: play this world".to_string(), Ink::Normal));
+        }
+        if let Some(i) = k.checked_sub(1).and_then(|k| w.worlds.get(k)) {
+            lines.push((format!("Version {}", i.version), Ink::Dim));
+        }
+        lines
+    }
+
     /// A story played on its own (from the level selection or the pause
     /// menu, if unlocked): the screen shown fades out, the story plays over
     /// the game's screen, then the screen shown comes back (the menu with
@@ -592,6 +762,11 @@ impl<'a> App<'a> {
         let mut jump: Option<usize> = None;
         // a row of the level selection taken
         let mut taken: Option<usize> = None;
+        // a row of the WORLDS page taken; a file chosen or dropped to add
+        let mut world_taken: Option<usize> = None;
+        let mut add_file: Option<PathBuf> = None;
+        let look = theme::Look { fonts: self.fonts };
+        let small_width = |text: &str| ouro_ui::Theme::width(&look, ouro_ui::Role::Small, text);
         // a key or mouse button pressed now (it can end a scrolled picture;
         // one held since before cannot)
         let mut pressed = false;
@@ -634,6 +809,21 @@ impl<'a> App<'a> {
                                     taken = Some(k);
                                 }
                             }
+                            Screen::Menu { page: Some(MenuPage::Worlds(w)), .. } => {
+                                let rows = w.rows();
+                                let browser = w.browser.get_mut();
+                                let picked = browser.as_mut().map(|b| b.mouse(x, y, true, SCREEN, &small_width, &crate::worlds::note));
+                                match picked {
+                                    Some(Some(ouro_ui::browser::Action::Pick(path))) => add_file = Some(path),
+                                    Some(Some(ouro_ui::browser::Action::Close)) => *browser = None,
+                                    Some(None) => {}
+                                    None => {
+                                        if let Some(ouro_ui::levels::Choice::Take(k)) = w.list.mouse(x, y, true, rows, SCREEN) {
+                                            world_taken = Some(k);
+                                        }
+                                    }
+                                }
+                            }
                             Screen::Menu { page: Some(MenuPage::Timeline(t)), .. } | Screen::Game(Overlay::Timeline(t)) => {
                                 if let Some(ouro_ui::timeline::Choice::Play(k)) = t.mouse(x, y, true, &tree, SCREEN) {
                                     rewind = Some(k);
@@ -656,6 +846,17 @@ impl<'a> App<'a> {
                             Screen::Menu { page: Some(MenuPage::Levels(l)), .. } => {
                                 l.mouse(x, y, false, levels, SCREEN);
                             }
+                            Screen::Menu { page: Some(MenuPage::Worlds(w)), .. } => {
+                                let rows = w.rows();
+                                match w.browser.get_mut() {
+                                    Some(b) => {
+                                        b.mouse(x, y, false, SCREEN, &small_width, &crate::worlds::note);
+                                    }
+                                    None => {
+                                        w.list.mouse(x, y, false, rows, SCREEN);
+                                    }
+                                }
+                            }
                             Screen::Menu { page: Some(MenuPage::Timeline(t)), .. } | Screen::Game(Overlay::Timeline(t)) => {
                                 t.mouse(x, y, false, &tree, SCREEN);
                             }
@@ -667,11 +868,20 @@ impl<'a> App<'a> {
                         }
                     }
                 }
-                Event::MouseWheel { y, .. } => {
-                    if let Screen::Menu { page: Some(MenuPage::Levels(l)), .. } = &mut self.screen {
-                        l.wheel(y.round() as i32, rows, SCREEN);
+                Event::MouseWheel { y, .. } => match &mut self.screen {
+                    Screen::Menu { page: Some(MenuPage::Levels(l)), .. } => l.wheel(y.round() as i32, rows, SCREEN),
+                    Screen::Menu { page: Some(MenuPage::Worlds(w)), .. } => {
+                        let rows = w.rows();
+                        match w.browser.get_mut() {
+                            Some(b) => b.wheel(y.round() as i32, SCREEN),
+                            None => w.list.wheel(y.round() as i32, rows, SCREEN),
+                        }
                     }
-                }
+                    _ => {}
+                },
+                // a file dropped on the window over the main menu: added to
+                // the worlds
+                Event::DropFile { filename, .. } if matches!(self.screen, Screen::Menu { .. }) => add_file = Some(PathBuf::from(filename)),
                 Event::MouseButtonUp { x, y, .. } => {
                     if let Screen::Menu { menu, .. } = &mut self.screen {
                         action = action.or(menu.mouse_up(x as i32, y as i32));
@@ -696,6 +906,21 @@ impl<'a> App<'a> {
                                 Some(ouro_ui::levels::Choice::Take(n)) => taken = Some(n),
                                 Some(ouro_ui::levels::Choice::Back) => *page = None,
                                 None => {}
+                            }
+                        }
+                        Screen::Menu { page: page @ Some(MenuPage::Worlds(_)), .. } => {
+                            let Some(MenuPage::Worlds(w)) = page else { continue };
+                            let rows = w.rows();
+                            let browser = w.browser.get_mut();
+                            match browser.as_mut().map(|b| b.key(k, SCREEN, &crate::worlds::note)) {
+                                Some(Some(ouro_ui::browser::Action::Pick(path))) => add_file = Some(path),
+                                Some(Some(ouro_ui::browser::Action::Close)) => *browser = None,
+                                Some(None) => {}
+                                None => match w.list.key(k, rows, SCREEN) {
+                                    Some(ouro_ui::levels::Choice::Take(n)) => world_taken = Some(n),
+                                    Some(ouro_ui::levels::Choice::Back) => *page = None,
+                                    None => {}
+                                },
                             }
                         }
                         Screen::Menu { page: page @ Some(MenuPage::Timeline(_)), .. } => {
@@ -782,6 +1007,12 @@ impl<'a> App<'a> {
                 }
                 _ => {}
             }
+        }
+        if let Some(path) = add_file {
+            self.add_world(&path);
+        }
+        if let Some(k) = world_taken {
+            self.take_world(k);
         }
         match taken.and_then(|k| entries.get(k)) {
             Some(&Entry::Level(n)) => jump = Some(n),
@@ -892,6 +1123,12 @@ impl<'a> App<'a> {
                 let l = self.level_selection();
                 if let Screen::Menu { page, .. } = &mut self.screen {
                     *page = Some(l);
+                }
+            }
+            Some(menu::Action::Worlds) => {
+                let w = self.worlds_page(None, None);
+                if let Screen::Menu { page, .. } = &mut self.screen {
+                    *page = w;
                 }
             }
             Some(menu::Action::Timeline) => {
@@ -1085,6 +1322,24 @@ impl<'a> App<'a> {
                     return (c, l, dark);
                 }
                 match page {
+                    Some(MenuPage::Worlds(w)) => {
+                        let mut c = render::Canvas::new(640, 480, 255);
+                        if let Some(b) = w.browser.borrow_mut().as_mut() {
+                            let l = b.draw(&look, &mut c, SCREEN);
+                            return (c, l, dark);
+                        }
+                        let current = self.worlds.as_ref().and_then(|p| p.current.as_deref());
+                        let mut rows = vec![ouro_ui::levels::Row { number: None, name: "Episode 1".into(), done: current.is_none(), locked: false }];
+                        rows.extend(w.worlds.iter().map(|i| ouro_ui::levels::Row { number: None, name: i.name.clone(), done: current == Some(i.id.as_str()), locked: false }));
+                        rows.push(ouro_ui::levels::Row { number: None, name: "Add from a file...".into(), done: false, locked: false });
+                        let preview = self.world_preview(w);
+                        let details = self.world_details(w);
+                        let l = w.list.draw(&look, &mut c, SCREEN, "Worlds", &rows, &details, |c, r| match &preview {
+                            Some(p) => theme::scaled_into(c, r, p),
+                            None => c.fill(r.left, r.top, r.right - r.left, r.bottom - r.top, 255),
+                        });
+                        (c, l, dark)
+                    }
                     Some(MenuPage::Levels(levels)) => {
                         let mut c = render::Canvas::new(640, 480, 255);
                         let entries = story::entries(data);
@@ -1222,6 +1477,8 @@ impl<'a> App<'a> {
             Screen::Menu { options, page, .. } => match (options, page) {
                 (Some(_), _) => "menu+options",
                 (None, Some(MenuPage::Levels(_))) => "menu+levels",
+                (None, Some(MenuPage::Worlds(w))) if w.browser.borrow().is_some() => "menu+worlds+files",
+                (None, Some(MenuPage::Worlds(_))) => "menu+worlds",
                 (None, Some(MenuPage::Timeline(_))) => "menu+timeline",
                 (None, None) => "menu",
             }
@@ -1558,6 +1815,76 @@ mod tests {
             let (c, lines, dark) = d.app.compose();
             crate::write_picture(&std::path::Path::new(&dir).join(format!("{name}.bmp")), &c, &lines, dark, d.app.fonts).unwrap();
         }
+    }
+
+    /// The WORLDS page: W opens it on Episode 1; a world file dropped on
+    /// the window is converted, kept in `packs/` and chosen; the same file
+    /// again is refused; Return on it asks the main loop for that world;
+    /// Return on the world played closes the page.
+    #[test]
+    fn worlds_are_added_and_chosen() {
+        let Ok(data) = harry_data::pack::read(crate::BUNDLED) else { return };
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../re/work/worlds/GoofWorld.rsrc");
+        if !file.exists() {
+            return;
+        }
+        let loaded = crate::Loaded::new(&data).unwrap();
+        let face_bounds = |f: i16| data.faces.get(&f).map_or([0; 4], |x| x.bounds);
+        let assets = loaded.assets(&face_bounds);
+        let fonts = text::Fonts::load();
+        let t0 = Instant::now();
+        let prefs = std::env::temp_dir().join(format!("harry-worlds-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&prefs);
+        std::fs::create_dir_all(&prefs).unwrap();
+        let game = start_game(&data, &assets, 0, PlayerGlobals::new_game(), 1);
+        let settings = options::Settings { start_up_seen: true, ..Default::default() };
+        let save = Some(prefs.join("Harry Save.hrsg"));
+        let mut app = App::new(&data, &assets, &fonts, settings, None, save, audio::Mixer::silent(&data), game, 0, false, t0);
+        app.worlds = Some(WorldsPlace { base: &data, pref: prefs.clone(), current: None });
+        let mut d = Driver { app, now: t0, input: Input::default(), steps: 0 };
+        d.run(Duration::from_secs(3));
+        d.press(Scancode::W, Mod::NOMOD);
+        d.run(Duration::from_millis(200));
+        assert_eq!(d.app.describe(), "menu+worlds");
+        let (_, lines, _) = d.app.compose();
+        assert!(lines.iter().any(|l| l.text == "Episode 1"), "{lines:?}");
+        assert!(lines.iter().any(|l| l.text == "Playing now"), "{lines:?}");
+
+        let drop = |f: &std::path::Path| Event::DropFile { timestamp: 0, window_id: 0, filename: f.display().to_string() };
+        d.step(vec![drop(&file)]);
+        let installed = crate::worlds::installed(&crate::worlds::packs_dir(&prefs));
+        assert_eq!(installed.iter().map(|w| (w.id.as_str(), w.name.as_str())).collect::<Vec<_>>(), [("goofworld", "GoofWorld")]);
+        dump(&d, "worlds_added");
+        let (_, lines, _) = d.app.compose();
+        assert!(lines.iter().any(|l| l.text == "Added: GoofWorld"), "{lines:?}");
+        assert!(lines.iter().any(|l| l.text == "Return: play this world"), "{lines:?}");
+        // (the count from the pack's directory, the levels as the game loads them)
+        let levels = crate::worlds::load(&installed[0], &data).unwrap().levels.len();
+        assert!(levels > 1);
+        assert!(lines.iter().any(|l| l.text == format!("{levels} levels, 0 done")), "{lines:?}");
+        let Screen::Menu { page: Some(MenuPage::Worlds(w)), .. } = &d.app.screen else { unreachable!() };
+        assert_eq!(w.list.selected, 1);
+        // the same world again: refused
+        d.step(vec![drop(&file)]);
+        let (_, lines, _) = d.app.compose();
+        assert!(lines.iter().any(|l| l.text == "Not added: GoofWorld is here already"), "{lines:?}");
+        assert_eq!(crate::worlds::installed(&crate::worlds::packs_dir(&prefs)).len(), 1);
+        // a file that is no world: refused, nothing kept, the row stays
+        std::fs::write(prefs.join("notes.txt"), "no world").unwrap();
+        d.step(vec![drop(&prefs.join("notes.txt"))]);
+        let (_, lines, _) = d.app.compose();
+        assert!(lines.iter().any(|l| l.text.starts_with("Not added: not a world")), "{lines:?}");
+        assert_eq!(crate::worlds::installed(&crate::worlds::packs_dir(&prefs)).len(), 1);
+
+        // Return on it: the main loop is asked for it
+        d.press(Scancode::Return, Mod::NOMOD);
+        assert_eq!(d.app.switch_world.take(), Some(Some("goofworld".to_string())));
+        // Episode 1, the world played: the page closes
+        d.press(Scancode::Home, Mod::NOMOD);
+        d.press(Scancode::Return, Mod::NOMOD);
+        assert_eq!(d.app.switch_world, None);
+        assert_eq!(d.app.describe(), "menu");
+        let _ = std::fs::remove_dir_all(&prefs);
     }
 
     /// The stories: in the level selection between the levels (locked

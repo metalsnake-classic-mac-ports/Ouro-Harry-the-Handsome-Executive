@@ -21,12 +21,8 @@ git history.
       Worlds are picked on a "Worlds" page of Harry's own menu (decided 2026-12-16), not
       in the game library. Steps (findings in NOTES.md, "Custom worlds"; the converter
       `harry_original::world`, the world packs `pack::write_world` / `read_world`,
-      the name card and the worlds' tunes are done):
-  1. [ ] "Worlds" page in the main menu: Episode 1 and the worlds added, "Add from a
-         file..." (also drop a file on the window: convert, `render::draw` of level 1's
-         start as `preview.png`, `write_world`, `ouro_pack::check` against
-         `pack::catalogue`, kept in the pref folder's `packs/`); records, Continue and
-         kept games per world; fix "a copier save does not name its world" (BUGS.md)
+      the name card, the worlds' tunes and the WORLDS page are done):
+  1. [ ] Remove a world on the WORLDS page (now only by deleting its file in `packs/`)
   2. [ ] InvertedHARRY (`Hrdt` in place of `Harry Graphics`): faces and icons over the base
   3. [ ] Tests: all 54 worlds load and play their first level for some frames; a few
          compared with the original in the emulator (also a world's tune with

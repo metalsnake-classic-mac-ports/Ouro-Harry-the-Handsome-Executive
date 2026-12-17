@@ -11,6 +11,7 @@ repository = "https://github.com/metalsnake-classic-mac-ports/Ouro-Harry-the-Han
 [workspace.dependencies]
 harry-core = { path = "crates/harry-core" }
 harry-data = { path = "crates/harry-data" }
+harry-original = { path = "crates/harry-original" }
 anyhow = "1"
 sdl3 = "0.20"
 thiserror = "2"

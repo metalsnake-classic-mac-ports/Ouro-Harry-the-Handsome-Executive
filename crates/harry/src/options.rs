@@ -44,6 +44,9 @@ pub struct Settings {
     pub start_up: bool,
     /// The start-up screens were shown once (the first start is over).
     pub start_up_seen: bool,
+    /// The world played: an added world's id, none for Episode 1 (the
+    /// WORLDS page).
+    pub world: Option<String>,
 }
 
 impl Default for Settings {
@@ -61,6 +64,7 @@ impl Default for Settings {
             map_key: 0x30,
             start_up: false,
             start_up_seen: false,
+            world: None,
         }
     }
 }
@@ -148,6 +152,7 @@ impl Settings {
                 "fullscreen" => s.fullscreen = n == 1,
                 "start_up" => s.start_up = n == 1,
                 "start_up_seen" => s.start_up_seen = n == 1,
+                "world" => s.world = Some(v.trim().to_string()).filter(|w| !w.is_empty()),
                 "fullscreen_key" => {
                     if let Some(sc) = Scancode::from_name(v.trim()) {
                         s.fullscreen_key = sc;
@@ -185,6 +190,9 @@ impl Settings {
         out.push_str(&format!("start_up {}\nstart_up_seen {}\n", u8::from(self.start_up), u8::from(self.start_up_seen)));
         out.push_str(&format!("fullscreen_key {}\n", self.fullscreen_key.name()));
         out.push_str(&format!("pause_key {}\n", self.pause_key.name()));
+        if let Some(w) = &self.world {
+            out.push_str(&format!("world {w}\n"));
+        }
         let mut b = self.clone();
         for (k, name) in ACTIONS.iter().enumerate() {
             out.push_str(&format!("key_{k} {}  # {name}\n", binding(&mut b, k)));
@@ -365,6 +373,7 @@ impl Screen {
                     fullscreen_key: s.fullscreen_key,
                     pause_key: s.pause_key,
                     start_up_seen: s.start_up_seen,
+                    world: s.world.clone(),
                     ..d
                 };
             }
@@ -446,6 +455,7 @@ mod tests {
             fullscreen: true,
             fullscreen_key: Scancode::F10,
             pause_key: Scancode::Pause,
+            world: Some("custom-world".into()),
             ..Default::default()
         };
         s.bindings.kick = 0x24;

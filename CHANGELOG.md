@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Custom worlds: the main menu's new WORLDS page (W) lists Episode 1 and the worlds added,
+  with a picture of each world's start and how many of its levels are done. "Add from a
+  file..." (or a file dropped on the window) takes a custom world of the original (the
+  54 of the fan archive play) or an Ouro world pack; the world chosen is played from the
+  next start on. Each world keeps its own records, Continue, timeline and saved game.
+- A custom world's levels start with their name on the title card when the world has no
+  picture for it, as in the original, and its own music plays.
+- The data pack holds all of QuickTime's instruments (the custom worlds' music uses
+  instruments Episode 1 does not).
 - `ouro-harry --catalogue` prints the list of the game's files that fan packs are checked
   against (for the pack library).
 
@@ -19,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A game saved at a copier in a custom world opens that world again (the original's
+  copier save left out the world's name).
 - The walls and other foreground tiles of levels 5–15 look as in the original: white
   pixels are see-through and the edges keep their coloured pixels (the port cut them with
   the tile sets' 1-bit masks, which the game does not use).

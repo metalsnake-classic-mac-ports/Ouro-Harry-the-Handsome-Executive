@@ -1962,6 +1962,18 @@ icons, one `HrSG` saved game): no faces, no texts of their own beyond
   (`world/`) are listed without a size: they are the world's, not the
   game's, and a world pack's pictures of the same ids have other sizes
   (4 of the 54 worlds).
+- **The WORLDS page** (`ouro-harry`: `worlds.rs`, `app.rs`). A file
+  added (the chooser or dropped on the window) is an Ouro world pack
+  (checked against the catalogue, copied) or a world file of the
+  original - its resource fork as macOS keeps it, AppleDouble or
+  MacBinary - converted, with the start of its first level as the
+  preview. It goes into `packs/<id>-<version>.zip`; a world equal to one
+  there is refused, another of the same name gets "(2)". The world
+  chosen is in `settings.txt` (`world <id>`); choosing one keeps the game
+  played, then `main` loads the world's data over the base, opens the
+  mixer for its sounds and tunes and builds the app again (the masks
+  stay the base's). Records, Continue, snapshots and the saved game are
+  in `worlds/<id>/`, Episode 1's at the top of the preference folder.
 - **Texts and level names** of the worlds hold Mac Roman 0xCA (the
   non-breaking space, *Episode 1.5 - Gateway*'s graffiti) and names
   ending in a return (*GoofWorld*, *The New Job*): the port's Mac Roman
@@ -2822,5 +2834,12 @@ Where the port deliberately differs from the original (the game logic in
   `crates/harry/gui-test.sh` plays the same in the window
   (`HARRY_SCRIPT`, `HARRY_SHOTS`, `OURO_PREFS`) and writes a contact
   sheet to look at.
+- **Custom worlds.** The original opens a world file from the Finder
+  each time (`SetResWorldFile` by its `FSSpec`) and keeps one saved
+  game for all worlds, the world named in it (a copier save misses the
+  name, BUGS.md). The port converts a world once into a world pack in
+  its own folder, lists the worlds on the main menu's WORLDS page,
+  remembers the one played, and keeps records, Continue, snapshots and
+  the saved game per world (Custom worlds, "The WORLDS page").
 - **Registration.** The port plays as registered; the shareware limit
   after level 5 (`LevelLimit`) is left out.

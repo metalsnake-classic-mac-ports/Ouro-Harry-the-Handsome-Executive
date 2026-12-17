@@ -331,8 +331,10 @@ bug was watched in the original yet; "expected" is what the code says.
   `DoSaveGame` writes; `ContinueGame` opens a world other than Episode 1
   by that name. A copier save in a custom world before any other save
   of the session (with autosave off) keeps an empty or stale name and
-  cannot be continued, or opens the wrong world. Port: keep for now (the
-  port has only Episode 1); to fix with the fan worlds.
+  cannot be continued, or opens the wrong world. Port: fixed - each
+  world keeps its saved game in its own folder (`worlds/<id>/` in the
+  preference folder, Episode 1's at its top), and Continue Game reads
+  only the save of the world played; the name is not needed.
   **See it:** needs a custom world: start it, save at a copier with
   autosave off and no other save this session, then Continue that save
   - it does not open the world (or opens the one saved before).
