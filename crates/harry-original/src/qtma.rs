@@ -79,7 +79,20 @@ fn container_tone(d: &[u8]) -> Option<ToneDescription> {
     tone(&d[t.start..t.end])
 }
 
-/// A tune: the part's tone requests and the events, up to the end marker.
+/// The instrument of the music a tone asks for: one of `Harry Instruments`
+/// by its name (`harry-<id>`, the last id of a name), else QuickTime's by
+/// its number (`qt-<number>`, General MIDI; drum kits from 16385), else by
+/// the tone's General MIDI number (`gmNumber`, what a synthesizer without
+/// the instrument plays: the GS instruments' base instrument; tones with
+/// number 0 give only it).
+pub fn instrument_key(t: &ToneDescription, music: &harry_data::music::Music) -> Option<String> {
+    let harry = music.instruments.iter().filter(|(k, i)| k.starts_with("harry-") && i.name == t.instrument).map(|(k, _)| k).next_back();
+    let quicktime = |number: i32| Some(format!("qt-{number}")).filter(|k| music.instruments.contains_key(k));
+    harry.cloned().or_else(|| quicktime(t.number)).or_else(|| quicktime(t.gm))
+}
+
+/// A tune: the part's tone requests and the events, up to the end marker
+/// (or the end of the data).
 pub fn tune(d: &[u8]) -> Option<(BTreeMap<u16, ToneDescription>, Vec<MusicEvent>)> {
     let header = try_be32(d, 0)? as usize;
     let mut parts = BTreeMap::new();
@@ -136,8 +149,10 @@ pub fn tune(d: &[u8]) -> Option<(BTreeMap<u16, ToneDescription>, Vec<MusicEvent>
             3 => o += 4,
             _ => match w >> 28 {
                 // extended note: a note number, or 8.8 above 127
+                // a tune cut off inside its last event (SwivelWorld's 914)
+                // ends before it
                 9 => {
-                    let w2 = try_be32(d, o + 4)?;
+                    let Some(w2) = try_be32(d, o + 4) else { break };
                     let p = w & 0xffff;
                     events.push(MusicEvent::Note {
                         part: ((w >> 16) & 0xfff) as u16,
@@ -148,7 +163,7 @@ pub fn tune(d: &[u8]) -> Option<(BTreeMap<u16, ToneDescription>, Vec<MusicEvent>
                     o += 8;
                 }
                 0xa => {
-                    let w2 = try_be32(d, o + 4)?;
+                    let Some(w2) = try_be32(d, o + 4) else { break };
                     events.push(MusicEvent::Controller {
                         part: ((w >> 16) & 0xfff) as u16,
                         controller: (w & 0xffff) as u16,
@@ -241,4 +256,42 @@ pub fn ssai(d: &[u8]) -> Option<Ssai> {
         }
     }
     Some(Ssai { tone, instrument: inst, zone_samples, samples })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use harry_data::music::Music;
+
+    #[test]
+    fn a_tune_cut_off_in_its_last_event_keeps_the_rest() {
+        // header 0x14 long (no parts), a rest of 100, then an extended
+        // controller without its second word
+        let mut d = vec![0, 0, 0, 0x14];
+        d.extend([0; 16]);
+        d.extend(100u32.to_be_bytes());
+        d.extend(0xa000_0007u32.to_be_bytes());
+        let (parts, events) = tune(&d).unwrap();
+        assert!(parts.is_empty());
+        assert_eq!(events, [MusicEvent::Rest(100)]);
+        // the same with an extended note
+        let n = d.len() - 4;
+        d[n..].copy_from_slice(&0x9000_003cu32.to_be_bytes());
+        assert_eq!(tune(&d).unwrap().1, [MusicEvent::Rest(100)]);
+    }
+
+    #[test]
+    fn instruments_by_name_then_number() {
+        let mut music = Music::default();
+        for (key, name) in [("harry-512", "Tech Talk"), ("harry-513", "Tech Talk"), ("qt-85", "Charang")] {
+            music.instruments.insert(key.into(), Instrument { name: name.into(), ..Default::default() });
+        }
+        let tone = |instrument: &str, number| ToneDescription { synthesizer: String::new(), instrument: instrument.into(), number, gm: 0 };
+        assert_eq!(instrument_key(&tone("Tech Talk", 85), &music).as_deref(), Some("harry-513"));
+        assert_eq!(instrument_key(&tone("Lead 5", 85), &music).as_deref(), Some("qt-85"));
+        assert_eq!(instrument_key(&tone("Charang", 86), &music), None);
+        // a GS instrument: its General MIDI number
+        let gs = ToneDescription { gm: 85, ..tone("(GS Instrument)", 3157) };
+        assert_eq!(instrument_key(&gs, &music).as_deref(), Some("qt-85"));
+    }
 }

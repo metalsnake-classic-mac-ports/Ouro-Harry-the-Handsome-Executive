@@ -97,6 +97,8 @@ pub struct GameData {
     pub world_sounds: BTreeMap<i16, Sound>,
     /// The music (tunes, instruments, samples, recordings).
     pub music: music::Music,
+    /// The world's own tunes, over `music`'s of the same id (`World::tunes`).
+    pub world_tunes: BTreeMap<i16, music::Tune>,
 }
 
 /// What a world file brings over the base files (`Hwld` 0, its `Hlvl`s,
@@ -115,6 +117,9 @@ pub struct World {
     pub texts: BTreeMap<i16, Vec<u8>>,
     /// Its own sounds (levels with `own_sounds`).
     pub sounds: BTreeMap<i16, Sound>,
+    /// Its own tunes (`Tune`), played instead of `Harry Music`'s of the same
+    /// id (`SetMusic` opens the world file first); Episode 1 has none.
+    pub tunes: BTreeMap<i16, music::Tune>,
 }
 
 impl GameData {
@@ -127,6 +132,7 @@ impl GameData {
             pictures: self.world_pictures.clone(),
             texts: self.texts.clone(),
             sounds: self.world_sounds.clone(),
+            tunes: self.world_tunes.clone(),
         }
     }
 
@@ -138,6 +144,7 @@ impl GameData {
         self.world_pictures = w.pictures;
         self.texts = w.texts;
         self.world_sounds = w.sounds;
+        self.world_tunes = w.tunes;
         self
     }
 }

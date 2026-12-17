@@ -82,7 +82,7 @@ impl Mixer {
             .audio()
             .map_err(|e| e.to_string())
             .and_then(|a| {
-                let player = crate::music::Player::new(crate::music::Library::new(&data.music), OUTPUT_RATE);
+                let player = crate::music::Player::new(crate::music::Library::new(&data), OUTPUT_RATE);
                 a.open_playback_stream(&spec, Voices(Vec::new(), player)).map_err(|e| e.to_string())
             })
             .and_then(|s| s.resume().map(|_| s).map_err(|e| e.to_string()));

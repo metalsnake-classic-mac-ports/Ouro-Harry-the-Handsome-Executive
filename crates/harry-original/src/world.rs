@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, HashMap};
 use harry_data::{GameData, Image, Sound, TileSet, World, WorldInfo, clut8, level_count};
 
 use crate::resfork::{MacBinary, Resources};
-use crate::{hlvl, pict, snd};
+use crate::{hlvl, pict, qtma, snd};
 
 /// A foreground tile set's size (8 × 8 tiles of 32 px) and a background's
 /// (8 × 12).
@@ -188,5 +188,25 @@ pub fn convert(world: &Resources, base: &GameData) -> Result<(World, Problems), 
             None => problems.push(format!("snd {id}: not a sampled sound, left out")),
         }
     }
-    Ok((World { info, levels, tile_sets, pictures, texts, sounds }, problems))
+    // its tunes, playing the base's instruments (`SetMusic` finds the
+    // world's `Tune` first)
+    let mut tunes = BTreeMap::new();
+    for id in world.ids(b"Tune") {
+        let Some((parts, events)) = world.get(b"Tune", id).ok().and_then(qtma::tune) else {
+            problems.push(format!("Tune {id}: cannot read it"));
+            continue;
+        };
+        let mut tune = harry_data::music::Tune { events, ..Default::default() };
+        for (part, t) in parts {
+            match qtma::instrument_key(&t, &base.music) {
+                Some(key) => {
+                    tune.parts.insert(part, key);
+                }
+                // the part stays silent
+                None => problems.push(format!("Tune {id} part {part}: no instrument {:?} (#{}, GM {})", t.instrument, t.number, t.gm)),
+            }
+        }
+        tunes.insert(id, tune);
+    }
+    Ok((World { info, levels, tile_sets, pictures, texts, sounds, tunes }, problems))
 }

@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use harry_data::music::{Music, MusicEvent, Recording, Tune, Zone};
+use harry_data::music::{MusicEvent, Recording, Tune, Zone};
 
 /// Time units of a tune a second.
 const UNITS: f64 = 600.0;
@@ -34,7 +34,9 @@ pub struct Library {
 }
 
 impl Library {
-    pub fn new(m: &Music) -> Library {
+    /// The music of `data`: the world's own tunes over `Harry Music`'s.
+    pub fn new(data: &harry_data::GameData) -> Library {
+        let m = &data.music;
         let samples: BTreeMap<&String, Arc<Vec<u8>>> = m.samples.iter().map(|(k, s)| (k, Arc::new(s.samples.clone()))).collect();
         let zones = m
             .instruments
@@ -45,7 +47,7 @@ impl Library {
             })
             .collect();
         Library {
-            tunes: m.tunes.iter().map(|(&id, t)| (id, Arc::new(t.clone()))).collect(),
+            tunes: m.tunes.iter().chain(&data.world_tunes).map(|(&id, t)| (id, Arc::new(t.clone()))).collect(),
             zones,
             recordings: m.recordings.iter().map(|(&id, r)| (id, Arc::new(r.clone()))).collect(),
         }
@@ -261,10 +263,22 @@ mod tests {
         harry_data::pack::read(crate::BUNDLED).ok()
     }
 
+    #[test]
+    fn a_worlds_tune_plays_instead_of_the_base_one() {
+        let Some(mut data) = pack() else { return };
+        let own = Tune { parts: BTreeMap::new(), events: vec![MusicEvent::Rest(600)] };
+        data.world_tunes.insert(601, own.clone());
+        data.world_tunes.insert(700, own.clone());
+        let lib = Library::new(&data);
+        assert_eq!(*lib.tunes[&601], own);
+        assert_eq!(*lib.tunes[&700], own);
+        assert_eq!(*lib.tunes[&600], data.music.tunes[&600]);
+    }
+
     /// Render `seconds` of a tune (`HARRY_MUSIC_DUMP=<dir>`: the whole tune,
     /// once through, as a WAV file).
     fn render(data: &harry_data::GameData, id: i16, seconds: f64) -> Vec<f32> {
-        let mut p = Player::new(Library::new(&data.music), 22254);
+        let mut p = Player::new(Library::new(data), 22254);
         p.set_volume(9);
         p.play(id);
         let mut out = vec![0.0f32; (seconds * 22254.0) as usize * 2];
@@ -304,7 +318,7 @@ mod tests {
     #[test]
     fn a_fade_out_reaches_silence_in_its_time() {
         let Some(data) = pack() else { return };
-        let mut p = Player::new(Library::new(&data.music), 22254);
+        let mut p = Player::new(Library::new(&data), 22254);
         p.play(601);
         // FadeMusic(0, 1): 24 ticks = 0.4 s
         p.fade(true, 1);

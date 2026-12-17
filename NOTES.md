@@ -1948,6 +1948,15 @@ icons, one `HrSG` saved game): no faces, no texts of their own beyond
   both with the first one's; the converter reports it, none of the 54
   worlds does it. All 54 worlds write and read back unchanged and pass
   `ouro-pack`'s checks (`tests/world.rs`).
+- **Tunes.** 14 worlds bring `Tune`s (ids 0, 500, 600, 700–720,
+  901–915), played instead of Harry Music's of the same id. The converter
+  takes them with the data pack's instruments (`World::tunes`, in a world
+  pack `music/tunes/`; the player lays them over the base tunes). All
+  parts find an instrument but two of SwivelWorld (901 part 7, 915 part
+  10: GS 16282 with gmNumber 16282, no General MIDI base: silent). Two
+  tunes are damaged: *Episode 1.5*'s 700 is 18 bytes of nothing (silent),
+  *SwivelWorld*'s 914 ends inside its last event without an end marker
+  (read up to there). Not compared with the original's QuickTime playback.
 - **Catalogue** (`ouro-harry --catalogue`, `pack::catalogue`): the data
   pack's files for checking fan packs; Episode 1's world pictures
   (`world/`) are listed without a size: they are the world's, not the
@@ -2178,7 +2187,14 @@ queue plus `STPlay3DSound` / `CalcStereoVolume` (positional stereo).
   resource fork, copied from the Mac OS 9 disk; another path as the
   extract tool's third argument) and is required: the pack always holds
   the instruments the tunes ask for (24) - decided 2026-11-04, Apple has
-  no objection to shipping them. Tunes run 32 s (614) to 91 s (601) once
+  no objection to shipping them - and since 2026-12-17 all 235 of them
+  (the custom worlds' tunes play about 70 others; the pack grew by 0.9 MB
+  to 9.3 MB). A part's instrument (`qtma::instrument_key`): Harry's by
+  name, else QuickTime's by the tone's instrument number, else by its
+  `gmNumber` (what a synthesizer lacking the instrument plays: a GS
+  instrument's General MIDI base, (n − 1) mod 128 + 1 for those seen; tones
+  with number 0 give only it) - the last step is the port's reading of the
+  ToneDescription, not compared with QuickTime. Tunes run 32 s (614) to 91 s (601) once
   through.
 - **The port's synthesizer** (`crates/harry/src/music.rs`, in the audio
   callback at 22 254 Hz): the tune's events at 600 units a second,

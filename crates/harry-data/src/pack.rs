@@ -30,7 +30,8 @@
 //! pack (`ouro-packs/FORMAT.md`) of kind `levels`: `pack.toml`,
 //! `preview.png` and the world's files of the list above (`world.txt`,
 //! `levels/`, `tiles.txt`, `tiles/` - only those not the base's -,
-//! `world/`, `texts.txt`, `world_sounds/`).
+//! `world/`, `texts.txt`, `world_sounds/`) and its own tunes in
+//! `music/tunes/` (their instruments are the data pack's).
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Cursor, Read, Write};
@@ -120,6 +121,9 @@ fn png_mask(data: &[u8]) -> Result<Mask> {
 
 /// The pack of `data` (the bytes of the zip file).
 pub fn write(data: &GameData) -> Result<Vec<u8>> {
+    if !data.world_tunes.is_empty() {
+        return Err(corrupt("the data pack holds Episode 1, which has no tunes of its own"));
+    }
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let mut put = |name: &str, bytes: &[u8]| -> Result<()> {
         zip.start_file(name, SimpleFileOptions::default()).map_err(|e| corrupt(e.to_string()))?;
@@ -214,6 +218,11 @@ fn write_world_files_with(
     put("texts.txt", texts_file(&world.texts).as_bytes())?;
     for (id, snd) in &world.sounds {
         put(&format!("world_sounds/{id}.wav"), &wav(snd))?;
+    }
+    // a world pack's tunes are all the world's (the data pack's are
+    // `Harry Music`'s, Episode 1 has none of its own)
+    for (id, t) in &world.tunes {
+        put(&format!("music/tunes/{id}.txt"), music::tune_text(t).as_bytes())?;
     }
     Ok(())
 }
@@ -381,7 +390,14 @@ pub fn read_world(bytes: &[u8], base: &GameData) -> Result<World> {
         None => BTreeMap::new(),
     };
     let sounds = files.sounds("world_sounds")?;
-    Ok(World { info, levels, tile_sets, pictures, texts, sounds })
+    let mut tunes = BTreeMap::new();
+    let tune_files: Vec<String> = files.names.iter().filter(|n| n.starts_with("music/tunes/") && n.ends_with(".txt")).cloned().collect();
+    for name in tune_files {
+        let bad = || corrupt(format!("{name}: cannot read it"));
+        let id: i16 = name["music/tunes/".len()..name.len() - 4].parse().map_err(|_| bad())?;
+        tunes.insert(id, music::parse_tune(&files.text(&name)?).ok_or_else(bad)?);
+    }
+    Ok(World { info, levels, tile_sets, pictures, texts, sounds, tunes })
 }
 
 /// A zip's files, read by name.
@@ -587,7 +603,7 @@ pub fn read(bytes: &[u8]) -> Result<GameData> {
             _ => {}
         }
     }
-    Ok(GameData { faces, tile_sets, masks: MaskImages { cicns, walls }, pictures, world_pictures, world, icons, levels, texts, messages, words, sounds, world_sounds, music })
+    Ok(GameData { faces, tile_sets, masks: MaskImages { cicns, walls }, pictures, world_pictures, world, icons, levels, texts, messages, words, sounds, world_sounds, music, world_tunes: BTreeMap::new() })
 }
 
 fn word_lists(w: &harry_core::words::Words) -> Vec<(i16, &Vec<Vec<u8>>)> {
