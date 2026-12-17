@@ -23,9 +23,11 @@ git history.
       `harry_original::world`, the world packs `pack::write_world` / `read_world`,
       the name card, the worlds' tunes and the WORLDS page are done):
   1. [ ] InvertedHARRY (`Hrdt` in place of `Harry Graphics`): faces and icons over the base
-  2. [ ] Tests: all 54 worlds load and play their first level for some frames; a few
-         compared with the original in the emulator (also a world's tune with
-         QuickTime in SheepShaver); README, CHANGELOG
+  2. [ ] The hazard (object 3001): Episode 1 has none, so it is not ported; 5 levels of
+         4 custom worlds place it (Harry's Day Out 3, HarryWorld N 3 2, SwivelWorld
+         (v.3) 1, The Dark Side of the Swivel 4 and 6) and play without it
+  3. [ ] A few worlds compared with the original in the emulator (also a world's tune
+         with QuickTime in SheepShaver)
 - [ ] Gamepad (rule 10, decided 2026-11-12): stick / d-pad and buttons for Harry's
       actions, set on the keys page; the menus by gamepad too. Maybe later shared by all
       ports in a common Ouro framework

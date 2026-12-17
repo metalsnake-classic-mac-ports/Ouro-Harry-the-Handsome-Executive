@@ -1976,6 +1976,19 @@ icons, one `HrSG` saved game): no faces, no texts of their own beyond
   in `worlds/<id>/`, Episode 1's at the top of the preference folder.
   Delete removes a world's pack (asked first; not the world played);
   its folder stays, so adding it again brings its records back.
+- **All worlds play** (`worlds::tests::the_fan_archives_worlds_play`):
+  the 55 world files of the archive (54 worlds and *Anniversary World*
+  once more as MacBinary, another version) are added as a player adds
+  them, load, and every level (406) starts, draws and runs some frames
+  without a fault. The one object the port cannot make is the hazard
+  (3001, not in Episode 1): Harry's Day Out 3, HarryWorld N 3 2,
+  SwivelWorld (v.3) 1, The Dark Side of the Swivel 4 and 6. The test
+  found that the file chooser crashed on files that are no resource fork
+  (`Resources::parse` read past the end; now any bytes give an error), and
+  that adding was slow with many worlds (each one was read whole to find
+  a duplicate; now only those with as many levels and the same first).
+  A damaged world (each kind of resource cut short) converts without a
+  fault (`tests/world.rs`).
 - **Texts and level names** of the worlds hold Mac Roman 0xCA (the
   non-breaking space, *Episode 1.5 - Gateway*'s graffiti) and names
   ending in a return (*GoofWorld*, *The New Job*): the port's Mac Roman

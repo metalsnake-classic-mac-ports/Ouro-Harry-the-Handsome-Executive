@@ -59,6 +59,15 @@ fn level_count(path: &Path) -> usize {
     zip.file_names().flatten().filter(|n| n.strip_prefix("levels/").is_some_and(|n| n.ends_with(".txt") && !n.contains('/'))).count()
 }
 
+/// A world pack's first level as written (`levels/01.txt`).
+fn first_level_of(w: &Installed) -> Option<String> {
+    use std::io::Read;
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&w.file).ok()?).ok()?;
+    let mut text = String::new();
+    zip.by_name("levels/01.txt").ok()?.read_to_string(&mut text).ok()?;
+    Some(text)
+}
+
 /// The worlds in `dir`, by name.
 pub fn installed(dir: &Path) -> Vec<Installed> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
@@ -150,7 +159,10 @@ pub fn add(path: &Path, base: &GameData, assets: &Assets, dir: &Path) -> Result<
         eprintln!("{}: {p}", path.display());
     }
     // the same world added before: nothing new
-    for w in installed(dir) {
+    // (only a world with as many levels and the same first one is read
+    // whole: adding stays quick with many worlds)
+    let first_level = world.levels.first().map(harry_data::level::write);
+    for w in installed(dir).into_iter().filter(|w| w.levels == world.levels.len() && first_level_of(w) == first_level) {
         let same = std::fs::read(&w.file).ok().and_then(|b| pack::read_world(&b, base).ok()).is_some_and(|old| same_world(&old, &world));
         if same {
             return Err(format!("{} is here already", w.name));
@@ -209,4 +221,137 @@ fn install(bytes: &[u8], dir: &Path) -> Result<Installed, String> {
     std::fs::write(&file, bytes).map_err(|e| e.to_string())?;
     let levels = level_count(&file);
     Ok(Installed { file, id: m.id, name: m.name, version: m.version, levels })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use harry_core::game::{Balloon, FrameEnd};
+    use harry_core::keys::KeyMap;
+
+    /// The world files of the fan archive (unpacked into the gitignored
+    /// `re/work/worlds`, NOTES.md "Custom worlds"), as the file chooser
+    /// finds them.
+    fn world_files() -> Vec<PathBuf> {
+        fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+            let Ok(entries) = std::fs::read_dir(dir) else { return };
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if note(&p).as_deref() == Some("Harry world") {
+                    out.push(p);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../re/work/worlds"), &mut out);
+        out.sort();
+        out
+    }
+
+    /// Every world of the fan archive is added as a player adds it, loads,
+    /// and plays: each level starts, draws and runs 30 frames; the first
+    /// level runs 600 frames with Harry turning, scooting and kicking. The
+    /// object ids the port cannot make yet are listed. A debug build runs
+    /// 5 and 60 frames (the full run takes 6 minutes there, 25 s with
+    /// `--release`).
+    #[test]
+    fn the_fan_archives_worlds_play() {
+        let files = world_files();
+        if files.is_empty() {
+            eprintln!("skipped: no worlds in re/work/worlds");
+            return;
+        }
+        let base = pack::read(crate::BUNDLED).unwrap();
+        let loaded = crate::Loaded::new(&base).unwrap();
+        let face_bounds = |f: i16| base.faces.get(&f).map_or([0; 4], |x| x.bounds);
+        let assets = loaded.assets(&face_bounds);
+        let dir = std::env::temp_dir().join(format!("harry-fan-worlds-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut problems = Vec::new();
+        let mut same = 0;
+        let started = std::time::Instant::now();
+        for f in &files {
+            match add(f, &base, &assets, &dir) {
+                Ok(_) => {}
+                Err(e) if e.ends_with("is here already") => same += 1,
+                Err(e) => problems.push(format!("{}: not added: {e}", f.display())),
+            }
+        }
+        let added_in = started.elapsed();
+        let worlds = installed(&dir);
+        eprintln!("{} world files, {} worlds added, {same} the same as another", files.len(), worlds.len());
+        if std::env::var_os("HARRY_WORLD_LIST").is_some() {
+            for f in &files {
+                eprintln!("file {}", f.display());
+            }
+        }
+        let (mut levels, mut frames) = (0, 0);
+        let mut missing_objects: std::collections::BTreeMap<i16, Vec<String>> = Default::default();
+        for w in &worlds {
+            let data = match load(w, &base) {
+                Ok(d) => d,
+                Err(e) => {
+                    problems.push(format!("{}: not loaded: {e}", w.name));
+                    continue;
+                }
+            };
+            for level in 0..data.levels.len() {
+                let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let mut game = crate::new_game(&data, level, crate::carry::new_game_at(&data.levels, level), 7);
+                    let (h, v) = game.level.start;
+                    let missing = game.start(h - 32, v - 32, game.level.start_dir, &assets);
+                    let _ = crate::render::draw(&data, &game);
+                    let b = game.prefs.bindings;
+                    let keys = [b.left, b.scoot, b.kick, b.right, b.inch, b.scoot];
+                    let full = !cfg!(debug_assertions);
+                    let count = match (level, full) {
+                        (0, true) => 600,
+                        (0, false) => 60,
+                        (_, true) => 30,
+                        (_, false) => 5,
+                    };
+                    let mut no_balloon = |_: &Balloon| false;
+                    let mut save = || true;
+                    let mut ran = 0;
+                    for f in 0..count {
+                        let mut held = KeyMap::default();
+                        if level == 0 {
+                            held.press(keys[f / 20 % keys.len()]);
+                        }
+                        ran += 1;
+                        if game.frame(&held, &assets, &mut no_balloon, &mut save) == FrameEnd::LevelDone {
+                            break;
+                        }
+                    }
+                    let _ = crate::render::draw(&data, &game);
+                    (missing, ran)
+                }));
+                levels += 1;
+                match run {
+                    Ok((missing, ran)) => {
+                        frames += ran;
+                        for id in missing {
+                            let at = format!("{} {}", w.name, level + 1);
+                            let list = missing_objects.entry(id).or_default();
+                            if !list.contains(&at) {
+                                list.push(at);
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        let why = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()));
+                        problems.push(format!("{} level {}: panicked: {}", w.name, level + 1, why.unwrap_or_default()));
+                    }
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        eprintln!("{levels} levels, {frames} frames; adding {added_in:.1?}, all {:.1?}", started.elapsed());
+        for (id, at) in &missing_objects {
+            eprintln!("object {id} not made ({} levels): {}", at.len(), at.join(", "));
+        }
+        assert!(problems.is_empty(), "{}", problems.join("\n"));
+    }
 }

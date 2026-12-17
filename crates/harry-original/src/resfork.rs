@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::bytes::{be16, be32};
+use crate::bytes::be32;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -59,35 +59,46 @@ pub struct Resources {
 }
 
 impl Resources {
+    /// The resources of fork `f`. Any bytes are safe: a file that is no
+    /// resource fork (the file chooser reads every file) or a damaged one
+    /// gives an error, never a read past the end.
     pub fn parse(f: &[u8]) -> Result<Resources, Error> {
+        const BAD: Error = Error::BadFork("not a resource fork, or damaged");
         if f.len() < 16 {
             return Err(Error::BadFork("too short"));
         }
-        let data_off = be32(f, 0) as usize;
-        let map_off = be32(f, 4) as usize;
-        let tl = map_off + be16(f, map_off + 24) as usize;
-        let nl = map_off + be16(f, map_off + 26) as usize;
-        let types = be16(f, tl).wrapping_add(1) as usize;
+        let u16_at = |o: usize| crate::bytes::try_be16(f, o).map(usize::from).ok_or(BAD);
+        let u32_at = |o: usize| crate::bytes::try_be32(f, o).map(|v| v as usize).ok_or(BAD);
+        let slice = |o: usize, len: usize| o.checked_add(len).and_then(|end| f.get(o..end)).ok_or(BAD);
+        let data_off = u32_at(0)?;
+        let map_off = u32_at(4)?;
+        let tl = map_off + u16_at(map_off + 24)?;
+        let nl = map_off + u16_at(map_off + 26)?;
+        let types = (u16_at(tl)? + 1) & 0xffff;
+        // the tables lie in the fork (no long loops over garbage)
+        slice(tl + 2, types * 8)?;
         let mut map = BTreeMap::new();
         for t in 0..types {
             let e = tl + 2 + t * 8;
-            let ty: [u8; 4] = f[e..e + 4].try_into().unwrap();
-            let count = be16(f, e + 4) as usize + 1;
-            let refs = tl + be16(f, e + 6) as usize;
+            let ty: [u8; 4] = slice(e, 4)?.try_into().unwrap();
+            let count = u16_at(e + 4)? + 1;
+            let refs = tl + u16_at(e + 6)?;
+            slice(refs, count * 12)?;
             for r in 0..count {
                 let re = refs + r * 12;
-                let id = be16(f, re) as i16;
-                let name_off = be16(f, re + 2);
-                let off = data_off + (be32(f, re + 4) & 0xff_ffff) as usize;
-                let len = be32(f, off) as usize;
-                if off + 4 + len > f.len() {
-                    return Err(Error::BadFork("resource beyond the fork"));
-                }
-                let name = (name_off != 0xffff).then(|| {
-                    let n = nl + name_off as usize;
-                    crate::text::mac_roman(&f[n + 1..n + 1 + f[n] as usize])
-                });
-                map.insert((ty, id), Resource { name, data: f[off + 4..off + 4 + len].to_vec() });
+                let id = u16_at(re)? as u16 as i16;
+                let name_off = u16_at(re + 2)?;
+                let off = data_off + (u32_at(re + 4)? & 0xff_ffff);
+                let len = u32_at(off)?;
+                let data = slice(off + 4, len).map_err(|_| Error::BadFork("resource beyond the fork"))?.to_vec();
+                let name = if name_off == 0xffff {
+                    None
+                } else {
+                    let n = nl + name_off;
+                    let size = usize::from(*f.get(n).ok_or(BAD)?);
+                    Some(crate::text::mac_roman(slice(n + 1, size)?))
+                };
+                map.insert((ty, id), Resource { name, data });
             }
         }
         Ok(Resources { map })
@@ -175,5 +186,37 @@ mod tests {
         assert_eq!(r.get(b"HrSG", 0).unwrap(), &[1, 2, 3, 4, 5]);
         assert_eq!(r.ids(b"HrSG"), [0]);
         assert_eq!(r.map.len(), 1);
+    }
+
+    /// Any bytes give resources or an error, never a panic: the file
+    /// chooser reads every file (a text file, a damaged fork) this way.
+    #[test]
+    fn any_bytes_parse_safely() {
+        let fork = single(b"HrSG", 0, &[1, 2, 3, 4, 5]);
+        // every fork cut short, and every byte of it changed
+        for cut in 0..fork.len() {
+            let _ = Resources::parse(&fork[..cut]);
+        }
+        for k in 0..fork.len() {
+            for v in [0x00, 0x7f, 0x80, 0xff] {
+                let mut f = fork.clone();
+                f[k] = v;
+                let _ = Resources::parse(&f);
+            }
+        }
+        // made-up bytes (a fixed generator)
+        let mut seed = 1u32;
+        for len in [16, 64, 300, 9258] {
+            for _ in 0..200 {
+                let bytes: Vec<u8> = (0..len)
+                    .map(|_| {
+                        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                        (seed >> 16) as u8
+                    })
+                    .collect();
+                let _ = Resources::parse(&bytes);
+            }
+        }
+        assert!(Resources::parse(b"just some text, no resource fork at all").is_err());
     }
 }

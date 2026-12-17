@@ -90,6 +90,43 @@ fn custom_worlds_convert() {
     assert!(failed.is_empty(), "{failed:#?}");
 }
 
+/// A damaged world converts without a panic (an error or problems): every
+/// kind of resource it has cut short at several lengths, one at a time
+/// (the player adds whatever file they have).
+#[test]
+fn a_damaged_world_converts_safely() {
+    let worlds = world_files();
+    // a world with tunes, sounds and pictures of its own
+    let Some((name, bytes)) = worlds.iter().find(|(n, _)| n.contains("SwivelWorld")).or(worlds.first()) else {
+        eprintln!("skipped: no worlds in re/work/worlds");
+        return;
+    };
+    let data = base();
+    let fork = world::resource_fork(bytes).unwrap();
+    let res = Resources::parse(&fork).unwrap();
+    let mut kinds: Vec<[u8; 4]> = res.map.keys().map(|k| k.0).collect();
+    kinds.dedup();
+    let mut cuts = 0;
+    for kind in kinds {
+        // the first and the largest resource of the kind
+        let mut keys: Vec<_> = res.map.iter().filter(|(k, _)| k.0 == kind).map(|(k, r)| (*k, r.data.len())).collect();
+        keys.sort_by_key(|&(_, len)| std::cmp::Reverse(len));
+        keys.truncate(1);
+        keys.extend(res.map.keys().find(|k| k.0 == kind).map(|k| (*k, 0)));
+        for (key, _) in keys {
+            let len = res.map[&key].data.len();
+            for cut in [0, 1, 2, len / 3, len / 2, len.saturating_sub(1)] {
+                let mut damaged = Resources::parse(&fork).unwrap();
+                damaged.map.get_mut(&key).unwrap().data.truncate(cut);
+                let result = std::panic::catch_unwind(|| world::convert(&damaged, &data).map(|(_, p)| p.len()));
+                assert!(result.is_ok(), "{name}: {} {} cut to {cut} of {len} bytes: panicked", String::from_utf8_lossy(&key.0), key.1);
+                cuts += 1;
+            }
+        }
+    }
+    eprintln!("{name}: {cuts} damaged copies converted");
+}
+
 
 /// A 1-bit picture of `w` × `h`, all of it black (`BitsRect`, unpacked).
 fn black_picture(w: i16, h: i16) -> Vec<u8> {

@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The file chooser for adding a world no longer crashes the game on a file that is not a
+  world.
 - A game saved at a copier in a custom world opens that world again (the original's
   copier save left out the world's name).
 - The walls and other foreground tiles of levels 5–15 look as in the original: white
