@@ -44,8 +44,8 @@ git history.
 
 ## Release
 - [ ] Homebrew bottles for Intel Macs, as for S.C.Out
-- [ ] Build and test on Windows and Linux (the Linux bottle builds; not played on Linux or
-      Windows yet)
+- [ ] Windows and Linux: the builds run in CI; fix what the user finds playing them
+      (USER.md)
 
 ## Lowest priority (decided 2026-11-04)
 - [ ] `MakeITable`'s inverse table exactly (the port takes the nearest colour); second faces
