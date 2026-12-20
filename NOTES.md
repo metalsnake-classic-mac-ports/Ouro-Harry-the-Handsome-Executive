@@ -2476,6 +2476,42 @@ port's picture from `--screenshot`):
   the original's title card shows garbage as the level's name and Mac
   OS stops with "error type 10" (BUGS.md).
 
+**All 54 worlds, levels 1-6** (2026-12-20, `sl_world.py`; 61 levels
+differing in 3 % or more, sorted with `re/tools/world_triage.py`: the
+best shift of the port's picture against the original's, what differs
+after it, the brightness):
+
+- **A world's level count** (`Hwld` +0x1c6) is not its number of `Hlvl`s.
+  PestWorld™ counts 3 of its 20, *My totaly cool harry level!* 13 of 50,
+  abracadabra 18 of 20, Episode 1.5 - Gateway 15 of 16, Tutorial ƒ 4 of
+  7 (three with ids −3 to −1), HarryWorld™ N 4, Cory's #2 and Robot
+  Wars' `Episode 1` one less than they have; EmilyWorld™ and The New Job
+  one more (BUGS.md). The original wins after the counted levels (seen:
+  PestWorld™ in SheepShaver, F11 from level 3 goes to the menu); the
+  converter takes only those too. `sl_world.py` now leaves out levels
+  past the count: the port's `--screenshot` took its last level for
+  them, systemless's Continue the uncounted `Hlvl`.
+- **The start balloon** (about 20 levels: the port's picture darker,
+  shifted by 2 px): systemless does not draw the balloon (above).
+- **Timing**: the view still moving at the moment of the picture (an
+  auto-scrolling level, Harry on a conveyor): PestWorld™ 2, Argh ! 1
+  and Andrew and Thomas's World 5 match at another frame count of the
+  port (0.0-0.8 %); Andrew and Thomas's 5 in SheepShaver shows Harry on
+  the stripes as the port does, before Dr. Ubermann's memo, systemless
+  after it. Gateway 3, xznwy's 1 and 3 and abracadabra 4 are small
+  shifts of the same kind (1-4 % after the shift).
+- **ditherCopy** (above): Episode V, GoofWorld, Journey to Scumco,
+  abracadabra, RETURN, Cory's; animated tiles (water, patterns) in
+  Gateway 6, The Dark Side of the Swivel 5, Tutorial ƒ.
+- **Background white** (BUGS.md): GoofWorld 2, 5, 6, RETURN 3 (white
+  in the ice blocks), and the most visible, HarryWorld™.2 level 1.
+- **SwivelWorld™ 3**: more parked sprites than the table holds, an
+  error dialog in the original (BUGS.md).
+
+Nothing else differed: no picture of the port that the originals do not
+explain. Not compared: levels past 6, and the worlds' tunes (QuickTime
+in SheepShaver).
+
 ### Registration (`FUN_10057cb0`)
 
 The check reads "Harry License" from the Preferences folder (FindFolder

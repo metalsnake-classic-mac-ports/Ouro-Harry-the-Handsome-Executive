@@ -83,6 +83,26 @@ def resource_fork(path):
     return data
 
 
+def level_count(rsrc):
+    """The levels the world counts (`Hwld` 0 +0x1c6): the original plays
+    those and wins after the last; `Hlvl`s past it are never played, and
+    the port's `--screenshot` takes its last level for a higher number."""
+    data_at, map_at = struct.unpack('>II', rsrc[:8])
+    rmap = rsrc[map_at:]
+    types_at = struct.unpack('>H', rmap[24:26])[0]
+    types = rmap[types_at:]
+    for t in range(struct.unpack('>H', types[:2])[0] + 1):
+        kind, count, refs = struct.unpack('>4sHH', types[2 + 8 * t:10 + 8 * t])
+        if kind != b'Hwld':
+            continue
+        for r in range(count + 1):
+            ident, _, attrs_offset = struct.unpack('>hhI', types[refs + 12 * r:refs + 12 * r + 8])
+            if ident == 0:
+                at = data_at + (attrs_offset & 0xFFFFFF) + 4
+                return struct.unpack('>h', rsrc[at + 0x1c6:at + 0x1c8])[0]
+    sys.exit('not a Harry world: it has no Hwld 0')
+
+
 def macbinary(name, rsrc, file_type=b'Hwld', creator=b'Hary'):
     """MacBinary II with an empty data fork."""
     n = name.encode('mac_roman')
@@ -159,6 +179,12 @@ def main():
         sys.exit(__doc__)
     world = pathlib.Path(args[0]).resolve()
     levels = [int(a) for a in args[1:]]
+    counted = level_count(resource_fork(world))
+    for level in [lv for lv in levels if lv > counted]:
+        print(f'level {level}: past the {counted} levels the world counts (the game ends before it)')
+    levels = [lv for lv in levels if lv <= counted]
+    if not levels:
+        return
     name = world.stem
     out = WORK / 'worldcmp' / name
     out.mkdir(parents=True, exist_ok=True)

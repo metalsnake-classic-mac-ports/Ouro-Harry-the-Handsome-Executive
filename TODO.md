@@ -23,9 +23,10 @@ git history.
       the name card, the worlds' tunes, the WORLDS page, graphics mods and `--convert` are done):
   1. [ ] A few worlds compared with the original (`re/tools/sl_world.py`, NOTES.md
          "Custom worlds against the original"; SheepShaver with
-         `re/tools/shared_worlds.py`): levels 1-3 of eight worlds done, the open cases
-         of them explained (2026-12-20). Next: more worlds and levels; a world's tune
-         with QuickTime in SheepShaver
+         `re/tools/shared_worlds.py`, sorted with `re/tools/world_triage.py`): levels
+         1-6 of all 54 worlds done, every difference explained (2026-12-20). Left: a
+         world's tune with QuickTime in SheepShaver; levels past 6 only if a world is
+         reported
   2. [ ] (low priority, decided 2026-12-20) Fan tile sets drawn with ditherCopy (NOTES.md,
          "In the emulators"; 11 worlds, `re/tools/world_dither.py`): the original dithers
          them, the converter maps to the nearest colour. Dithering becomes an option, not

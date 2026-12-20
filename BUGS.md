@@ -48,6 +48,11 @@ bug was watched in the original yet; "expected" is what the code says.
   stripe holds what level 1 left in the buffer (its grey floor, cyan
   water), never white. So it is Harry's own code, not systemless's
   Toolbox. Pictures in `re/work/screens/goofworld-l2-*.png`.
+  Most visible in the fan world *HarryWorld™.2* (My_worlds 5 Folder),
+  level 1: a third of the view is a background tile that is all white.
+  In SheepShaver it shows a shifted copy of the window's frame and panel
+  (what the buffer held), the port white (2026-12-20,
+  `re/work/screens/harryworld2-l1-sheepshaver.png`).
 - **A world that counts more levels than it has crashes.** `UpLevel`
   goes on while the counter is not past the world's level count (`Hwld`
   +0x1c6), whether the `Hlvl` exists or not. *The New Job* counts 3 and
@@ -57,7 +62,26 @@ bug was watched in the original yet; "expected" is what the code says.
   ends with the win after the last level it has (a crash is fixed
   outright).
   **Seen** in SheepShaver (2026-12-20, F11 past level 2;
-  `re/work/screens/newjob-past-last-level-sheepshaver.png`).
+  `re/work/screens/newjob-past-last-level-sheepshaver.png`). *EmilyWorld™*
+  counts 4 and has 3 as well (not watched). The other way round is
+  harmless: a world counting fewer levels than it has ends after the
+  counted ones, the rest are never played (PestWorld™ counts 3 of 20,
+  NOTES.md "Custom worlds against the original"); the port does the same.
+- **A level with more parked sprites than the table holds shows an
+  error.** `AddIdleSprite` finds no free slot of the 255 and shows
+  "AddIdleSprite() failed because there was not enough room to add
+  another sprite." per sprite too many; after OK the sprite is dropped
+  and the level plays on. The dialog's place is not drawn again: the
+  window's frame and panel keep what the dialog and the title card left
+  (the level's name of the level before, the game area's tiles over the
+  frame). Intent: a level stays within the table; the level editor did
+  not stop a world's author. Port: drops the sprite without the dialog
+  (the same sprites are missing) and draws the window as always.
+  **Seen** in SheepShaver (2026-12-20): *SwivelWorld™ (v.3)* level 3
+  "ScumCo Sewers" (256 entries in its sprite list), reached with F11;
+  systemless shows the same picture after its dialog. In SheepShaver the
+  screen's colours changed too after the dialog (the trunk in the
+  water brown and dithered instead of dark red) - not followed up.
 - **A world opened from the Finder stays open.** Opening a file that is
   no saved game from the Finder (a world, double-clicked or dropped on
   Harry) goes to `OpenSG`: `FSpOpenResFile`, `UseResFile`, and when
