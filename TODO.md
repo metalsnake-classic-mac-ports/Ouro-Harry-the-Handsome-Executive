@@ -8,9 +8,11 @@ git history.
 ## Rules for all ports (`../CLAUDE.md`, "How every port plays", 2026-11-12)
 - [ ] Game speed apart from the frame rate: the picture at the display's rate, the game at
       30 frames a second; sprites drawn between game frames
-- [ ] Fan datasets: graphics in higher resolution and with more animation steps, sounds,
-      levels and worlds with higher limits, a config file in the format shared by the
-      ports; loading from the pack library (server side later)
+- [ ] Fan datasets (rule 8): graphics in higher resolution and with more animation steps,
+      sounds, levels and worlds with higher limits. Done: world packs and graphics mods in
+      the shared format (`pack.toml`, checked by `ouro-pack`), on the WORLDS page. Next:
+      Harry's catalogue in `../ouro-packs/catalogue/` and "Get packs online..." on the
+      WORLDS page (the library's index on GitHub, `../ouro-packs/PLAN.md`)
 - [ ] The original's own fan files as datasets (decided 2026-11-19): a custom world
       (`Hwld`, 54 in the fan archive) or a replaced data file (`Hrdt`: InvertedHARRY's
       `Harry Graphics`) is converted by the extract tool's code and kept as an Ouro fan
@@ -22,8 +24,8 @@ git history.
   1. [ ] A few worlds compared with the original in the emulator (also a world's tune
          with QuickTime in SheepShaver)
 - [ ] Gamepad (rule 10, decided 2026-11-12): stick / d-pad and buttons for Harry's
-      actions, set on the keys page; the menus by gamepad too. Maybe later shared by all
-      ports in a common Ouro framework
+      actions, set on the keys page; the menus by gamepad too. What the ports can share
+      of it goes into ouro-framework
 
 ## Bugs of the original
 - [ ] Watch them with the `ouro-harry-repro` saves (systemless: `re/tools/sl_repro.py`, values
