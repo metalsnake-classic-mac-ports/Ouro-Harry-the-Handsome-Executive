@@ -2449,8 +2449,8 @@ and one more difference that systemless does not show:
   sets with their own colour tables and direct-colour sets, all with
   mode 64 (for direct colour the pixels are not checked: a set whose
   pixels are all clut 8 colours, as InvertedHARRY's, does not change).
-  Episode 1's sets are clut 8 and not concerned. Not ported yet
-  (TODO.md): the converter would have to dither as QuickDraw does, and
+  Episode 1's sets are clut 8 and not concerned. Not ported yet; to
+  become an option, low priority (decided 2026-12-20, TODO.md): the converter would have to dither as QuickDraw does, and
   its error diffusion is to be taken from the emulator (pictures drawn
   into an 8-bit GWorld there), not guessed.
 
