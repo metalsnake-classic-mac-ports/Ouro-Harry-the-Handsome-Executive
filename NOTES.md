@@ -2423,6 +2423,37 @@ start balloon waits), Episode V 1 and 2 (the port shows the start
 balloon over a dark game area, the original neither), Journey to Scumco
 3 (51 %), and The New Job 3, where the original halts.
 
+**In the emulators** (2026-12-20): `re/tools/shared_worlds.py
+WORLD...` writes the folder `Harry Worlds` onto the shared "Unix" disk
+(Basilisk II and SheepShaver use the same `re/work/emu-ppc/shared`):
+Harry 1.0.1 with the debug mode on in both builds, its data files,
+`Register Harry` and the worlds. In the original: File > New Game In
+Custom World (a registered copy only; a double-click on the world in the
+Finder goes wrong, BUGS.md), then F11 for the next level. Basilisk's
+System 7.5 disk has been registered since then (`Register Harry`, name
+"Ouro Test", code from `harry_license.py`); SheepShaver's was already.
+GoofWorld level 2 there: the background white as in systemless (BUGS.md),
+and one more difference that systemless does not show:
+
+- **ditherCopy.** `LoadEncFaceSetFromPICT` draws a set with
+  `DrawPicture` into its 8-bit GWorld, and QuickDraw honours the
+  picture's transfer mode: a set saved with `ditherCopy` (mode 64) whose
+  colours are not all in clut 8 is **dithered**. GoofWorld's background
+  set 148 (8-bit, `PackBitsRgn`, 57 of its colours outside clut 8) shows
+  a fine mix of neighbouring colours in both emulators; the port (and
+  systemless) maps each colour to the nearest one (through the inverse
+  table), so the same tiles show flat bands (port 238 grey → original 238
+  grey and 255/204/255 pink, mixed). `re/tools/world_dither.py` lists the
+  sets concerned: 11 of the 54 worlds (GoofWorld, Episode V, Journey to
+  Scumco, bardo world, Cory's levels, PestWorld, Goddess, RETURN) - 8-bit
+  sets with their own colour tables and direct-colour sets, all with
+  mode 64 (for direct colour the pixels are not checked: a set whose
+  pixels are all clut 8 colours, as InvertedHARRY's, does not change).
+  Episode 1's sets are clut 8 and not concerned. Not ported yet
+  (TODO.md): the converter would have to dither as QuickDraw does, and
+  its error diffusion is to be taken from the emulator (pictures drawn
+  into an 8-bit GWorld there), not guessed.
+
 ### Registration (`FUN_10057cb0`)
 
 The check reads "Harry License" from the Preferences folder (FindFolder

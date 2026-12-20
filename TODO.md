@@ -27,6 +27,10 @@ git history.
          (balloon and dark area only in the port), Journey to Scumco 3 (51 %), The
          New Job 3 (the original halts); then more worlds and levels. Also a world's
          tune with QuickTime in SheepShaver
+  2. [ ] Fan tile sets drawn with ditherCopy (NOTES.md, "In the emulators"; 11 worlds,
+         `re/tools/world_dither.py`): the original dithers them, the converter maps to
+         the nearest colour. Take QuickDraw's dithering from SheepShaver (the sets drawn
+         into an 8-bit GWorld, read back) and do the same in `harry_original::world`
 - [ ] Gamepad (rule 10, decided 2026-11-12): stick / d-pad and buttons for Harry's
       actions, set on the keys page; the menus by gamepad too. What the ports can share
       of it goes into ouro-framework

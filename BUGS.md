@@ -41,6 +41,28 @@ bug was watched in the original yet; "expected" is what the code says.
   pixels in level 1 and 664 in level 3 when background white is left
   out; at level 3's start the original shows beige and grey there (100
   pixels), the remains of earlier tiles.
+  **Seen** in Basilisk II (68k build, System 7.5) and SheepShaver
+  (PowerPC build, Mac OS 9.0.4), 2026-12-20: GoofWorld opened with File
+  > New Game In Custom World, F11 (debug mode) to level 2
+  (`re/tools/shared_worlds.py`). Both show the same pixels: the
+  stripe holds what level 1 left in the buffer (its grey floor, cyan
+  water), never white. So it is Harry's own code, not systemless's
+  Toolbox. Pictures in `re/work/screens/goofworld-l2-*.png`.
+- **A world opened from the Finder stays open.** Opening a file that is
+  no saved game from the Finder (a world, double-clicked or dropped on
+  Harry) goes to `OpenSG`: `FSpOpenResFile`, `UseResFile`, and when
+  `GetResource('HrSG', 0)` finds none, "Sorry, this does not appear to
+  be a saved game file." and return - without `UseResFile` back and
+  `CloseResFile`. The world's fork stays the current resource file, so
+  its pictures replace the game's of the same id from then on: GoofWorld
+  has PICT 128-148, and the main menu (Titles PICT 130) and the game
+  screen with the panel (Titles PICT 129) show GoofWorld's tiles in
+  their place, in Episode 1 as well. Intent: close the file on every
+  path. Port: does not apply (the game reads only its pack; Continue
+  opens the port's own saves).
+  **Seen** in Basilisk II and SheepShaver (2026-12-20): GoofWorld
+  double-clicked, the message, then New Game: Episode 1's panel is a
+  black-and-white pattern (`re/work/screens/finder-world-then-*.png`).
 
 - **Player direction 35 is lost on respawn.** `SetupPlayerSprite` restores
   `sp->dir = gPlayerDir % 35` (0x23); directions run 0–35, so 35 becomes
