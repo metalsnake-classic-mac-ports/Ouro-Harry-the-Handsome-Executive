@@ -207,7 +207,8 @@ pub struct WorldInfo {
     pub first_level: i16,
 }
 
-/// The world's level count (`Hwld` +0x1c6; `UpLevel` wins past it).
+/// The world's last level (`Hwld` +0x1c6, the editor's "Last Level";
+/// `UpLevel` wins past it): its level count, as every world starts at 1.
 pub fn level_count(hwld: &[u8]) -> i16 {
     hwld.get(0x1c6..0x1c8).map_or(0, |b| i16::from_be_bytes([b[0], b[1]]))
 }

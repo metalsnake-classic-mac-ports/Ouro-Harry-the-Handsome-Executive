@@ -1876,13 +1876,43 @@ turret. Each kind has `Init…` (once), `SETUP…` (per sprite), `HANDLE…`
   All 15 in `re/work/png/levels-full/`. Object ids
   ≥ 21000 are memos (`21000` on the desk in level 1 = the first memo).
 
-### World `Hwld` 0 (70 668 bytes) - to be decoded.
+### World `Hwld` 0 (70 668 bytes = 0x1140c)
 
 Level/world info fields from the editor's "Object IDs/Level Info":
 level #0 player tint, #1/#2 fall location, #3 comfort after fall, #4 level
 tint, #5/#6 PICT to scroll after/before, #7/#8 PICT to show after/before,
 #9 scroll music, #10–#12 ripple length/width/speed; world #0 default
 scroll music, #1/#2 PICT to scroll/show after win, #3 seconds, #4 win music.
+
+The layout, from the level editor (`Harry Editor 1.0.0b3`, PowerPC,
+decompiled with `re/ghidra/editor.sh`; its handle `_DAT_1001fc98`, made
+with `NewHandleClear(0x1140c)` as the game's) and its World Info dialog
+(DLOG/DITL 130), checked against all 54 worlds of the fan archive
+(2026-12-20). The game keeps it in `_DAT_10065b68` (`OpenWorld`,
+`OpenDefaultWorld`: `GetResource('Hwld', 0)`, detached) and reads only
+what is marked "game".
+
+| Offset | Size | Editor ("World Info") | Game |
+|---|---|---|---|
+| 0x000 | Pascal string | World Name (cut to 63 characters; a new world "Insert World Name Here", most fan worlds' "<insert world name here>") | not read |
+| 0x100 | long | the world's id: `Random(32000) × Random(32000)` (`FUN_1001b6c0`: \|Random\| mod n) when a world is made, or opened with 0 there | game: `DoSaveGame` / `DoCopierSaveGame` write it at +0 of the saved game; `ContinueGame` plays a save only in the world with the same id, else "Sorry, that doesn't seem to be the world this saved game was saved in." Episode 1: 0x0b07cf71 (`savegame::DEFAULT_WORLD`). Cory's #1 and #2 share one (0x07f9395d), #4 and #6 another: made from copies of one file, a save of one plays in the other |
+| 0x104 | 16 bytes | Flags (dialog items 10–25) | not read. Set in 4 worlds: test world flag 0 = 1; Andrew and Thomas's, Journey to Scumco flag 15 = 1; SwivelWorld flag 15 = 3 |
+| 0x114 | 0x30 | - | - (zero in every world) |
+| 0x144 | 16 words | Info #0–#15 (items 27–42) | game: #0 the music of `ScrollPlot` with music, #1 win scroll, #2 win show, #3 its seconds, #4 win music (`WorldInfo`); #5–#15 not read (GoofWorld's #8 = 161) |
+| 0x164 | 0x60 | - | - |
+| 0x1c4 | word | First Level (a new world: 1) | game: a new game in a world opened from the File menu, and in Episode 1 with the debug mode, starts there (`OpenDefaultWorldLevel`; Episode 1 otherwise at 1); `IntroLevel` fades the music out before any other level. 1 in every world |
+| 0x1c6 | word | Last Level (a new world: 1; "New World" writes the levels First..Last as empty ones) | game: `UpLevel` wins past it (BUGS.md for worlds counting more levels than they have). With First = 1 it is the count |
+| 0x1c8 | 0x201 | - | - |
+| 0x3c9 | 256 × 256 | the texts: Pascal strings, slot n at 0x3c9 + n · 256; a memo (21000) placed takes the first empty slot (length 0) and keeps its number in the level entry (+4), deleting the memo empties it | game: `ShowBalloon` of a memo, world text #(info #0) |
+| 0x103c9 | 0x1043 | - (past the 256 slots the editor uses) | - |
+
+The port reads +0x144–0x14c and +0x1c4 (`harry_data::WorldInfo`),
++0x1c6 (`level_count`), the id (`Game::session.world_id`; a world's
+saves are kept in its own folder, so a save of another world never
+comes up) and the texts. It takes the levels 1..=Last; a world whose
+First Level is not 1 would start at 1 in the port - none of the 54 does,
+so this is left as it is (the converter would have to number the levels
+from First).
 
 ### Tile sets (PICT in the world file)
 
