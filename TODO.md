@@ -21,8 +21,12 @@ git history.
       in the game library. Steps (findings in NOTES.md, "Custom worlds"; the converter
       `harry_original::world`, the world packs `pack::write_world` / `read_world`,
       the name card, the worlds' tunes, the WORLDS page, graphics mods and `--convert` are done):
-  1. [ ] A few worlds compared with the original in the emulator (also a world's tune
-         with QuickTime in SheepShaver)
+  1. [ ] A few worlds compared with the original (`re/tools/sl_world.py`, NOTES.md
+         "Custom worlds against the original"): levels 1-3 of eight worlds done; open:
+         Harry's Day Out 3 (view 6 px off at the start balloon), Episode V 1 and 2
+         (balloon and dark area only in the port), Journey to Scumco 3 (51 %), The
+         New Job 3 (the original halts); then more worlds and levels. Also a world's
+         tune with QuickTime in SheepShaver
 - [ ] Gamepad (rule 10, decided 2026-11-12): stick / d-pad and buttons for Harry's
       actions, set on the keys page; the menus by gamepad too. What the ports can share
       of it goes into ouro-framework

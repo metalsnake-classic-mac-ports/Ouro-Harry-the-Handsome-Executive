@@ -2396,6 +2396,33 @@ levels after 5. The menu then reads "This copy of Harry is licensed to:
 Ouro Test". (Before: the check `FUN_10057cb0`, file offset 0x59330 in
 the MacBinary, patched to `li r0,1; stb r0,0(r3); li r3,0; blr`.)
 
+### Custom worlds against the original (`re/tools/sl_world.py`)
+
+`sl_world.py WORLD_FILE LEVEL...` compares a custom world's level starts
+between the original in systemless and the port (2026-12-20, systemless
+0.145). The original plays the world installed as `Episode 1`: it opens
+Episode 1 by name, and a custom world has the same resources. Playing
+the default world, `CheckWorldCorruption` (0x10004ab8) compares each
+level's number and name with Episode 1's fixed ones and quits ("This
+world appears to be corrupted"); `HandleFileMenuSelection` clears its
+flag (`*_DAT_100659d0`) for a world opened from the File menu, so a real
+custom world is never checked. The tool's copy of the application
+returns from it at once (`blr` at file offset 0x6138 of the MacBinary),
+nothing else changed. Continue Game opens a save made at the level's
+start (`ouro-harry-repro --start LEVEL`: no copier flag), which starts
+the level as `UpLevel` does - for any level of the world. Episode 1
+through the same path (levels 3, 6, 9, 12) differs in 0.0-0.2 % of the
+game area (animation).
+
+First results (levels 1-3 of eight worlds): HarryWorld, OfficeWorld, The
+New Job (1, 2), Journey to Scumco (1, 2), Harry's Day Out (1, 2),
+Episode V (3) and GoofWorld (1) match but for animation (0-1.7 %);
+GoofWorld 2 shows the background tiles' white (BUGS.md). Open:
+Harry's Day Out 3 (the whole view 6 px lower in the original while the
+start balloon waits), Episode V 1 and 2 (the port shows the start
+balloon over a dark game area, the original neither), Journey to Scumco
+3 (51 %), and The New Job 3, where the original halts.
+
 ### Registration (`FUN_10057cb0`)
 
 The check reads "Harry License" from the Preferences folder (FindFolder

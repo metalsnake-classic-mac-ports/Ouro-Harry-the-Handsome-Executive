@@ -26,6 +26,22 @@ bug was watched in the original yet; "expected" is what the code says.
 
 ## Candidates (to be confirmed, also in the 68k build)
 
+- **Background tiles lose their white.** `LoadBGTileset` cuts the
+  background set with the same `EncodeRect` as the foreground, which
+  leaves out index 0 (white) - meant for the foreground, where white is
+  transparent. In a background tile those pixels are never drawn, so they
+  show what the game area's buffer held there: black after a level's
+  start, else the remains of what was drawn before. Port: draws the white
+  as the tile has it (a wrong picture, fixed).
+  **Seen** in systemless 0.145 (`re/tools/sl_world.py`, 2026-12-20):
+  GoofWorld level 2 has a white 2-px stripe at the left of its blue
+  background tiles; the original shows it black (with a few stray
+  pixels), the port white (3.4 % of the game area). Episode 1 has white
+  in used background tiles too, few: the whole level map changes in 226
+  pixels in level 1 and 664 in level 3 when background white is left
+  out; at level 3's start the original shows beige and grey there (100
+  pixels), the remains of earlier tiles.
+
 - **Player direction 35 is lost on respawn.** `SetupPlayerSprite` restores
   `sp->dir = gPlayerDir % 35` (0x23); directions run 0–35, so 35 becomes
   0 (a 10° turn). Probably meant % 36. Port: keep (invisible in play),

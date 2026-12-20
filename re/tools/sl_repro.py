@@ -2,7 +2,7 @@
 `ouro-harry-repro` saves, headless, and take screenshots.
 
     python3 -I re/tools/sl_repro.py SAVE [STEPS...] [--out DIR] [--episode FILE]
-                                    [--open-frames]
+                                    [--app FILE] [--open-frames]
 
 SAVE is a name in re/work/repro (written by `ouro-harry-repro`). STEPS
 after the game is on screen:
@@ -13,7 +13,9 @@ after the game is on screen:
     frames:N        a screenshot every tick for N ticks (f000.png ...)
 
 --episode FILE plays with FILE (MacBinary) in place of the installed
-Episode 1 (a copy changed for a test); --open-frames takes a screenshot
+Episode 1 (a copy changed for a test, or a custom world: sl_world.py);
+--app FILE likewise for the application (sl_world.py's copy without the
+check of Episode 1's level names); --open-frames takes a screenshot
 every tick (o000.png ...) for the 120 ticks after the dialog's Open (the
 level's title card).
 
@@ -41,13 +43,17 @@ KEYS = {'left': (123, 28), 'right': (124, 29), 'down': (125, 31), 'up': (126, 30
         'ctrl': (59, 0), 'option': (58, 0), 'return': (36, 13), 'tab': (48, 9)}
 
 
-def build(save, episode=None):
+def build(save, episode=None, app=None):
     game = WORK / 'systemless/harry'
     if game.exists():
         shutil.rmtree(game)
     game.mkdir(parents=True)
     for f in GAME_FILES:
-        source = episode if episode and f == 'Episode 1.bin' else WORK / 'installed' / f
+        source = WORK / 'installed' / f
+        if episode and f == 'Episode 1.bin':
+            source = episode
+        if app and f == 'Harry 1.0.1.bin':
+            source = app
         shutil.copyfile(source, game / f)
     spec = importlib.util.spec_from_file_location('harry_license', ROOT / 're/tools/harry_license.py')
     lic = importlib.util.module_from_spec(spec)
@@ -114,12 +120,17 @@ def main():
         i = args.index('--episode')
         episode = pathlib.Path(args[i + 1])
         del args[i:i + 2]
+    app = None
+    if '--app' in args:
+        i = args.index('--app')
+        app = pathlib.Path(args[i + 1])
+        del args[i:i + 2]
     open_frames = '--open-frames' in args
     args = [a for a in args if a != '--open-frames']
     if not args:
         sys.exit(__doc__)
     save, steps = args[0], args[1:]
-    game = build(save, episode)
+    game = build(save, episode, app)
     out = out or WORK / 'systemless' / f'out-{save}'
     if out.exists():
         shutil.rmtree(out)

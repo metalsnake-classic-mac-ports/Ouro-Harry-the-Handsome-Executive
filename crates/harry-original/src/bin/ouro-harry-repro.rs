@@ -6,7 +6,12 @@
 //! emulator's shared folder) and `<name>.hrsg` (the bare record, for the
 //! port: `HARRY_SAVE=<file>` and Continue).
 //!
-//! `ouro-harry-repro <pack.zip> <folder>`
+//! `ouro-harry-repro <pack.zip> <folder> [--start LEVEL]...`
+//!
+//! `--start LEVEL` writes `start-LEVEL` instead: a save made at that
+//! level's start (`DoSaveGame`, not a copier's), from which Continue Game
+//! starts the level as it begins - in whatever world file is installed
+//! as Episode 1 (`re/tools/sl_world.py` compares custom worlds that way).
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -107,6 +112,27 @@ fn write_mac(_: &Path, _: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// A save at the start of `level` (`DoSaveGame`): no copier flag, the
+/// meters full, nothing carried; Continue starts the level from its start.
+fn level_start(level: i16) -> SaveGame {
+    let mut s = SaveGame { world: DEFAULT_WORLD, copier: false, level, ..SaveGame::default() };
+    (s.comfort, s.surface, s.favor) = (72, 72, 72);
+    s.inventory = [(EMPTY, 0); harry_core::frame::SLOTS];
+    s
+}
+
+fn run_starts(levels: &[i16], out: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    for &level in levels {
+        let record = level_start(level).to_bytes();
+        let name = format!("start-{level}");
+        std::fs::write(out.join(format!("{name}.hrsg")), &record).map_err(|e| e.to_string())?;
+        write_mac(&out.join(&name), &record)?;
+        println!("{name:16} level {level:2} from its start");
+    }
+    Ok(())
+}
+
 fn run(pack: &Path, out: &Path) -> Result<(), String> {
     let data = harry_data::pack::read(&std::fs::read(pack).map_err(|e| format!("{}: {e}", pack.display()))?).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
@@ -123,10 +149,12 @@ fn run(pack: &Path, out: &Path) -> Result<(), String> {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     let (Some(pack), Some(out)) = (args.get(1), args.get(2)) else {
-        eprintln!("usage: ouro-harry-repro <pack.zip> <folder>");
+        eprintln!("usage: ouro-harry-repro <pack.zip> <folder> [--start LEVEL]...");
         return ExitCode::FAILURE;
     };
-    match run(Path::new(pack), Path::new(out)) {
+    let starts: Vec<i16> = args.windows(2).filter(|w| w[0] == "--start").filter_map(|w| w[1].parse().ok()).collect();
+    let result = if starts.is_empty() { run(Path::new(pack), Path::new(out)) } else { run_starts(&starts, Path::new(out)) };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("ouro-harry-repro: {e}");
