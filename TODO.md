@@ -22,11 +22,10 @@ git history.
       `harry_original::world`, the world packs `pack::write_world` / `read_world`,
       the name card, the worlds' tunes, the WORLDS page, graphics mods and `--convert` are done):
   1. [ ] A few worlds compared with the original (`re/tools/sl_world.py`, NOTES.md
-         "Custom worlds against the original"): levels 1-3 of eight worlds done; open:
-         Harry's Day Out 3 (view 6 px off at the start balloon), Episode V 1 and 2
-         (balloon and dark area only in the port), Journey to Scumco 3 (51 %), The
-         New Job 3 (the original halts); then more worlds and levels. Also a world's
-         tune with QuickTime in SheepShaver
+         "Custom worlds against the original"; SheepShaver with
+         `re/tools/shared_worlds.py`): levels 1-3 of eight worlds done, the open cases
+         of them explained (2026-12-20). Next: more worlds and levels; a world's tune
+         with QuickTime in SheepShaver
   2. [ ] (low priority, decided 2026-12-20) Fan tile sets drawn with ditherCopy (NOTES.md,
          "In the emulators"; 11 worlds, `re/tools/world_dither.py`): the original dithers
          them, the converter maps to the nearest colour. Dithering becomes an option, not

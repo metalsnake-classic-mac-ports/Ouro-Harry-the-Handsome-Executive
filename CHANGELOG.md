@@ -40,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A speech balloon shows over the picture from just before it appeared, as in the
+  original; at a level's start, while the view still moves toward Harry, the game area
+  behind it was a few pixels off.
 - The file chooser for adding a world no longer crashes the game on a file that is not a
   world.
 - A game saved at a copier in a custom world opens that world again (the original's

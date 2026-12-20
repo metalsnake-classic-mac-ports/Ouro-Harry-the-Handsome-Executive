@@ -48,6 +48,16 @@ bug was watched in the original yet; "expected" is what the code says.
   stripe holds what level 1 left in the buffer (its grey floor, cyan
   water), never white. So it is Harry's own code, not systemless's
   Toolbox. Pictures in `re/work/screens/goofworld-l2-*.png`.
+- **A world that counts more levels than it has crashes.** `UpLevel`
+  goes on while the counter is not past the world's level count (`Hwld`
+  +0x1c6), whether the `Hlvl` exists or not. *The New Job* counts 3 and
+  has 2: after level 2 the title card shows garbage as the level's name
+  and the program stops ("Sorry, a system error occurred ... error type
+  10"). Intent: the count matches the levels. Port: fixed - the world
+  ends with the win after the last level it has (a crash is fixed
+  outright).
+  **Seen** in SheepShaver (2026-12-20, F11 past level 2;
+  `re/work/screens/newjob-past-last-level-sheepshaver.png`).
 - **A world opened from the Finder stays open.** Opening a file that is
   no saved game from the Finder (a world, double-clicked or dropped on
   Harry) goes to `OpenSG`: `FSpOpenResFile`, `UseResFile`, and when

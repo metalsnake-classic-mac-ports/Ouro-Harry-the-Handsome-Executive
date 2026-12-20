@@ -1936,7 +1936,8 @@ icons, one `HrSG` saved game): no faces, no texts of their own beyond
   past it); worlds hold up to 50 `Hlvl`s, some more than they count
   (*PestWorld* 3 of 20) and some fewer (*EmilyWorld* counts 4 with
   levels 1–3, *The New Job* 3 with 1–2: after the last one `UpLevel`
-  asks for a level that does not exist - untested). Ids below 1 (the
+  asks for a level that does not exist - the original crashes, BUGS.md;
+  the port wins after the last level it has, `Game::frame`'s `won`). Ids below 1 (the
   tutorial's −3…−1, Episode 1's −1) and past the count are never played.
 - **Pictures.** Fan PICTs are not only 8-bit pixmaps: 16-bit
   (`DirectBitsRect`/`Rgn`, packType 3) and 32-bit ones, pictures in
@@ -2454,6 +2455,27 @@ and one more difference that systemless does not show:
   its error diffusion is to be taken from the emulator (pictures drawn
   into an 8-bit GWorld there), not guessed.
 
+The open cases in SheepShaver (2026-12-20; levels reached with F11, the
+port's picture from `--screenshot`):
+
+- **Harry's Day Out 3** and **Episode V 2**: the view behind the start
+  balloon was one frame further in the port - the original paints the
+  balloon over the last pass's picture (NOTES.md "Balloons", fixed).
+  systemless now differs in 1.4 % (Harry's Day Out 3). What is left
+  against the emulator is 1 px, from the way the level was entered:
+  F11 goes through `UpLevel` (view = start − 240), the port's
+  `--screenshot` and systemless's Continue through `GameLoop`'s start.
+  The weapon on the panel in the port's picture is the level
+  selection's (the guns of the levels before, `carry::new_game_at`).
+- **Episode V 1**: the floor tiles - ditherCopy (above). Episode V 2's
+  dark game area and balloon are the original's too; systemless shows
+  neither (its balloon handling).
+- **Journey to Scumco 3**: matches (but for ditherCopy). systemless's
+  51 % was a story text the world shows before level 3.
+- **The New Job 3**: the world counts 3 levels and has 2; past level 2
+  the original's title card shows garbage as the level's name and Mac
+  OS stops with "error type 10" (BUGS.md).
+
 ### Registration (`FUN_10057cb0`)
 
 The check reads "Harry License" from the Preferences folder (FindFolder
@@ -2570,7 +2592,15 @@ the game's TOC (it may stop in a library).
   shown only if left and top ≥ 32, right ≤ 448 and bottom + 8 ≤ 448.
   Drawn: the game area dimmed with a gray pattern, a white round rect
   (16 × 16 corners) with a tail (l + 96 … l + 104 at the bottom down to
-  (l + 88, b + 8)), the text black at (l + 5, t + 5). The game waits:
+  (l + 88, b + 8)), the text black at (l + 5, t + 5). All of it is
+  painted onto the window, over the picture of the last pass, while the
+  place comes from the frame that is running (its view already moved):
+  at a level's start, with the view still moving 5-6 px a frame toward
+  Harry, the game area behind the balloon is one view step short of the
+  balloon's frame (seen in SheepShaver and systemless, 2026-12-20). The
+  port keeps the game from before each frame and draws a balloon over
+  that one (`Overlay::Balloon`, `--screenshot` likewise; test
+  `a_balloon_goes_over_the_last_picture`). The game waits:
   Return / Enter close it at once, any key after 60 ticks. The port
   measures with the system's Geneva, so the line count of a text can
   differ from the bitmap font's (the level 1 memo breaks the same).

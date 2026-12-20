@@ -158,8 +158,12 @@ pub enum Overlay {
     Timeline(ouro_ui::timeline::Timeline),
     /// ShowMap, open since then.
     Map(Instant),
-    /// A balloon, shown since then.
-    Balloon(balloon::Shown, Instant),
+    /// A balloon, shown since then, over the game as it was before the
+    /// frame that showed it: `ShowBalloon` paints onto the window, which
+    /// still shows the last pass's picture, while the balloon's place is
+    /// reckoned with the view of the frame that is running (NOTES.md,
+    /// "Balloons").
+    Balloon(balloon::Shown, Instant, Box<Game>),
 }
 
 pub struct App<'a> {
@@ -1086,7 +1090,7 @@ impl<'a> App<'a> {
                     }
                 }
                 Event::KeyDown { scancode: Some(sc), keymod, repeat: false, .. } => {
-                    if let Screen::Game(Overlay::Balloon(_, since)) = &self.screen {
+                    if let Screen::Game(Overlay::Balloon(_, since, _)) = &self.screen {
                         // Return / Enter at once, any key after a second
                         if matches!(sc, Scancode::Return | Scancode::KpEnter) || now.saturating_duration_since(*since) >= Duration::from_secs(1) {
                             self.screen = Screen::Game(Overlay::None);
@@ -1346,6 +1350,9 @@ impl<'a> App<'a> {
         // CopierSave's dialog is not ported: at the copier Harry saves
         let mut save = || true;
         self.game.audio.playing = self.mixer.playing();
+        // the picture behind a balloon this frame may show (a clone costs
+        // a few microseconds)
+        let before = Box::new(self.game.clone());
         let end = self.game.frame(keys, self.assets, &mut show, &mut save);
         self.frames_run += 1;
         self.frames += 1;
@@ -1362,7 +1369,7 @@ impl<'a> App<'a> {
         }
         self.score.step(self.game.g.score);
         if let Some(b) = asked {
-            self.screen = Screen::Game(Overlay::Balloon(b, now));
+            self.screen = Screen::Game(Overlay::Balloon(b, now, before));
         }
         match end {
             FrameEnd::Running => {
@@ -1520,14 +1527,14 @@ impl<'a> App<'a> {
                 }
             }
             Screen::Game(overlay) => {
-                let shown = match overlay {
-                    Overlay::Balloon(b, _) => Some(b),
-                    _ => None,
+                let (shown, game) = match overlay {
+                    Overlay::Balloon(b, _, before) => (Some(b), &**before),
+                    _ => (None, &self.game),
                 };
                 if let Overlay::Timeline(view) = overlay {
                     return self.timeline_picture(view, &theme::Look { fonts }, dark);
                 }
-                let (mut c, mut l) = picture(data, &self.game, &self.score, shown, self.deaths);
+                let (mut c, mut l) = picture(data, game, &self.score, shown, self.deaths);
                 if let Overlay::Options(o) = overlay {
                     // over the whole screen; the game waits
                     c = render::Canvas::new(640, 480, 255);
@@ -1791,7 +1798,7 @@ mod tests {
         // waits for a key already); the pause key's pause waits until it
         // is closed
         let shown = balloon::Shown { x: 100, y: 100, height: 40, lines: vec!["A balloon".into()] };
-        d.app.screen = Screen::Game(Overlay::Balloon(shown, d.now));
+        d.app.screen = Screen::Game(Overlay::Balloon(shown, d.now, Box::new(d.app.game.clone())));
         d.step(vec![Event::Window { timestamp: 0, window_id: 0, win_event: sdl3::event::WindowEvent::FocusLost }]);
         d.input.caps_lock = true;
         d.run(Duration::from_millis(100));
@@ -1856,6 +1863,34 @@ mod tests {
         assert_eq!(d.app.describe(), "menu");
         // Escape in the menu quits
         assert!(!d.press(Scancode::Escape, Mod::NOMOD));
+    }
+
+    /// A balloon goes over the game as it was before the frame that showed
+    /// it, as the original paints it onto the window's last picture. Level 5
+    /// shows Dr. Ubermann's memo while the view still moves toward Harry, so
+    /// the picture behind it is one view step short of the game's.
+    #[test]
+    fn a_balloon_goes_over_the_last_picture() {
+        let Ok(data) = harry_data::pack::read(crate::BUNDLED) else { return };
+        let loaded = crate::Loaded::new(&data).unwrap();
+        let face_bounds = |f: i16| data.faces.get(&f).map_or([0; 4], |x| x.bounds);
+        let assets = loaded.assets(&face_bounds);
+        let fonts = text::Fonts::load();
+        let now = Instant::now();
+        let game = start_game(&data, &assets, 4, PlayerGlobals::new_game(), 1);
+        let settings = options::Settings::default();
+        let mut app = App::new(&data, &assets, &fonts, settings, None, None, audio::Mixer::silent(&data), game, 4, false, now);
+        app.screen = Screen::Game(Overlay::None);
+        for _ in 0..300 {
+            let last = serde_json::to_vec(&app.game).unwrap();
+            app.game_frame(&KeyMap::default(), now);
+            if let Screen::Game(Overlay::Balloon(_, _, before)) = &app.screen {
+                assert_eq!(serde_json::to_vec(&**before).unwrap(), last, "the game before the balloon's frame");
+                assert_ne!(before.view.corner, app.game.view.corner, "the view moved in that frame");
+                return;
+            }
+        }
+        panic!("no balloon in level 5's first 300 frames");
     }
 
     /// A game kept as JSON plays on exactly as the one it was made from

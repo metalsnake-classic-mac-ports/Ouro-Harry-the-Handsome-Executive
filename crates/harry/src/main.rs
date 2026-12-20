@@ -773,6 +773,8 @@ fn write_screenshot(data: &GameData, assets: &Assets, fonts: &text::Fonts, mut g
         game.g.ammo = harry_core::keys::Ammo { staple: 50, badass: 100, shrapnel: 2 };
     }
     let mut shown = None;
+    // a balloon goes over the picture of the frame before (app.rs, `Overlay::Balloon`)
+    let mut behind = None;
     for _ in 0..frames {
         if shown.is_some() {
             break;
@@ -781,8 +783,12 @@ fn write_screenshot(data: &GameData, assets: &Assets, fonts: &text::Fonts, mut g
             shown = balloon::place(b, data, fonts);
             shown.is_some()
         };
+        let before = game.clone();
         game.frame(&KeyMap::default(), assets, &mut show, &mut || false);
         score.step(game.g.score);
+        if shown.is_some() {
+            behind = Some(before);
+        }
     }
     if std::env::var_os("HARRY_DEBUG").is_some() {
         for &i in &game.world.sprites.list {
@@ -791,7 +797,7 @@ fn write_screenshot(data: &GameData, assets: &Assets, fonts: &text::Fonts, mut g
         }
         eprintln!("view {:?}", game.view.corner);
     }
-    let (mut image, lines) = picture(data, &game, &score, shown.as_ref(), 0);
+    let (mut image, lines) = picture(data, behind.as_ref().unwrap_or(&game), &score, shown.as_ref(), 0);
     // HARRY_MAP=1 shows the map, =all with every tile seen (for testing)
     if let Ok(m) = std::env::var("HARRY_MAP") {
         if m == "all" {
