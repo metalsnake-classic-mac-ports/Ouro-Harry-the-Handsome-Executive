@@ -10,9 +10,10 @@ git history.
       30 frames a second; sprites drawn between game frames
 - [ ] Fan datasets (rule 8): graphics in higher resolution and with more animation steps,
       sounds, levels and worlds with higher limits. Done: world packs and graphics mods in
-      the shared format (`pack.toml`, checked by `ouro-pack`), on the WORLDS page. Next:
-      Harry's catalogue in `../ouro-packs/catalogue/` and "Get packs online..." on the
-      WORLDS page (the library's index on GitHub, `../ouro-packs/PLAN.md`)
+      the shared format (`pack.toml`, checked by `ouro-pack`), on the WORLDS page, and
+      "Get packs online..." there (2026-12-20). Next: Harry's catalogue in
+      `../ouro-packs/catalogue/` at the next release (`tools/catalogues.sh` writes it from
+      the released version), then a first approved Harry pack tried end to end
 - [ ] The original's own fan files as datasets (decided 2026-11-19): a custom world
       (`Hwld`, 54 in the fan archive) or a replaced data file (`Hrdt`: InvertedHARRY's
       `Harry Graphics`) is converted by the extract tool's code and kept as an Ouro fan

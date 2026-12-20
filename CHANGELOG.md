@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   against (for the pack library).
 - `ouro-harry --convert FILE... [--to FOLDER]` converts world and graphics files of the
   original (or whole folders of them) into packs without the menu.
+- "Get packs online..." on the WORLDS page: the worlds and graphics packs of the Ouro pack
+  library for this version, with their pictures, installed with Return (and updated when
+  the library has a newer version). A graphics pack installed stays off until it is
+  switched on. Packs the library has withdrawn stay installed and are marked so.
 
 ### Changed
 

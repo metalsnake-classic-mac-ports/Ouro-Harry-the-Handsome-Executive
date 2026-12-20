@@ -13,7 +13,7 @@ path = "src/main.rs"
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
-ouro-ui.workspace = true
+ouro-ui = { workspace = true, features = ["get-packs"] }
 ouro-play.workspace = true
 harry-core.workspace = true
 harry-data.workspace = true

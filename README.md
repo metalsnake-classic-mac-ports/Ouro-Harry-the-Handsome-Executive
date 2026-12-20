@@ -42,6 +42,11 @@ games and Continue. A replaced `Harry Graphics` of the original (such as
 InvertedHARRY's) or a graphics pack is added the same way and listed after
 the worlds: Return switches it on or off, over every world.
 
+"Get packs online..." on the same page lists the worlds and graphics packs of
+the Ouro pack library (made by fans, approved by MetalSnake): Return installs
+one. This is the only place where the game goes online, and it only connects
+to GitHub, where the library is kept.
+
 As in every Ouro port:
 - Dying costs no game: the level starts again, and the panel counts your deaths.
 - The level selection (L) starts any level and shows your best, first and

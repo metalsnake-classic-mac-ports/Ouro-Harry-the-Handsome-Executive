@@ -118,11 +118,70 @@ pub fn load(w: &Installed, base: &GameData) -> Result<GameData, String> {
 
 /// A world pack's preview (`preview.png`).
 pub fn preview(w: &Installed) -> Option<Canvas> {
+    crate::theme::from_png(&preview_png(&w.file)?)
+}
+
+/// A pack's `preview.png` as it is in the zip.
+fn preview_png(file: &Path) -> Option<Vec<u8>> {
     use std::io::Read;
-    let mut zip = zip::ZipArchive::new(std::fs::File::open(&w.file).ok()?).ok()?;
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(file).ok()?).ok()?;
     let mut png = Vec::new();
-    zip.by_name("preview.png").ok()?.read_to_end(&mut png).ok()?;
-    crate::theme::from_png(&png)
+    zip.by_name(ouro_pack::check::PREVIEW).ok()?.read_to_end(&mut png).ok()?;
+    Some(png)
+}
+
+/// The file in the packs folder that names the packs installed from the
+/// pack library ("Get packs online...", one id a line): the library's
+/// screen lists those it no longer has as withdrawn.
+const FROM_LIBRARY: &str = "from-library.txt";
+
+/// The ids of the packs installed from the pack library.
+pub fn from_library(dir: &Path) -> Vec<String> {
+    let text = std::fs::read_to_string(dir.join(FROM_LIBRARY)).unwrap_or_default();
+    text.lines().map(str::trim).filter(|id| !id.is_empty()).map(String::from).collect()
+}
+
+fn write_from_library(dir: &Path, ids: &[String]) {
+    let text: String = ids.iter().map(|id| format!("{id}\n")).collect();
+    if let Err(e) = std::fs::write(dir.join(FROM_LIBRARY), text) {
+        eprintln!("{}: {e}", dir.join(FROM_LIBRARY).display());
+    }
+}
+
+/// Install a pack downloaded from the pack library: checked and kept as a
+/// pack added from a file is, and marked as the library's.
+pub fn install_downloaded(bytes: &[u8], dir: &Path) -> Result<Installed, String> {
+    let added = install(bytes, dir)?;
+    let mut ids = from_library(dir);
+    if !ids.contains(&added.id) {
+        ids.push(added.id.clone());
+        write_from_library(dir, &ids);
+    }
+    Ok(added)
+}
+
+/// A pack removed: no longer marked as the library's.
+pub fn forget(dir: &Path, id: &str) {
+    let ids = from_library(dir);
+    if ids.iter().any(|known| known == id) {
+        write_from_library(dir, &ids.into_iter().filter(|known| known != id).collect::<Vec<_>>());
+    }
+}
+
+/// The packs installed (worlds and graphics), as the pack library's
+/// screen needs them.
+pub fn here(dir: &Path) -> Vec<ouro_ui::get_packs::Here> {
+    let library = from_library(dir);
+    installed(dir)
+        .into_iter()
+        .filter_map(|w| {
+            let manifest = manifest_of(&w.file)?;
+            let size = std::fs::metadata(&w.file).map_or(0, |m| m.len());
+            let from_library = library.contains(&w.id);
+            let preview = if from_library { preview_png(&w.file) } else { None };
+            Some(ouro_ui::get_packs::Here::of(&manifest, size, from_library, preview))
+        })
+        .collect()
 }
 
 /// The resource fork of a file as the Mac keeps it: on macOS the file's

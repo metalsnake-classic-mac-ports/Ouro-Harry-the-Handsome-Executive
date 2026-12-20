@@ -124,14 +124,21 @@ pub struct WorldsPlace<'a> {
     pub mods: Vec<String>,
 }
 
+/// The pack library's screen ("Get packs online...", ouro-ui's
+/// `get_packs`) with Harry's pictures.
+type GetPacks = ouro_ui::get_packs::GetPacks<(), render::Canvas>;
+
 /// The WORLDS page: its list (Episode 1, the worlds added, "Add from a
-/// file..."), the file chooser when open, the line about the last file
-/// added, the previews made.
+/// file...", "Get packs online..."), the file chooser or the pack
+/// library's screen when open, the line about the last file added, the
+/// previews made.
 pub struct WorldsPage {
     list: ouro_ui::levels::Levels,
     worlds: Vec<crate::worlds::Installed>,
     /// (in a cell: drawing it keeps its choice in view)
     browser: RefCell<Option<ouro_ui::browser::Browser>>,
+    /// (in a cell: drawing it keeps its choice in view)
+    online: RefCell<Option<GetPacks>>,
     message: Option<(String, ouro_ui::Ink)>,
     previews: RefCell<HashMap<String, Option<render::Canvas>>>,
     /// The row of a world asked to be removed (Delete; Return removes it,
@@ -140,9 +147,21 @@ pub struct WorldsPage {
 }
 
 impl WorldsPage {
-    /// The rows: Episode 1, the worlds, "Add from a file...".
+    /// The rows: Episode 1, the worlds, "Add from a file...", "Get packs
+    /// online...".
     fn rows(&self) -> usize {
-        self.worlds.len() + 2
+        self.worlds.len() + 3
+    }
+
+    /// The row "Add from a file..." (the one after it: "Get packs
+    /// online...").
+    fn add_row(&self) -> usize {
+        self.worlds.len() + 1
+    }
+
+    /// The file chooser or the pack library's screen is open over the list.
+    fn covered(&self) -> bool {
+        self.browser.borrow().is_some() || self.online.borrow().is_some()
     }
 }
 
@@ -535,7 +554,7 @@ impl<'a> App<'a> {
         let k = at.and_then(|id| worlds.iter().position(|w| w.id == id)).map_or(0, |k| k + 1);
         let mut list = ouro_ui::levels::Levels::default();
         list.select(k, SCREEN);
-        Some(MenuPage::Worlds(Box::new(WorldsPage { list, worlds, browser: RefCell::new(None), message, previews: RefCell::new(HashMap::new()), removing: None })))
+        Some(MenuPage::Worlds(Box::new(WorldsPage { list, worlds, browser: RefCell::new(None), online: RefCell::new(None), message, previews: RefCell::new(HashMap::new()), removing: None })))
     }
 
     /// The main menu with the WORLDS page over it (fading in, the menu's
@@ -579,7 +598,12 @@ impl<'a> App<'a> {
         let Screen::Menu { page: Some(MenuPage::Worlds(w)), .. } = &self.screen else { return };
         let Some(world) = k.checked_sub(1).and_then(|k| w.worlds.get(k)).cloned() else { return };
         let message = match std::fs::remove_file(&world.file) {
-            Ok(()) => (format!("Removed: {}", world.name), ouro_ui::Ink::Accent),
+            Ok(()) => {
+                if let Some(place) = &self.worlds {
+                    crate::worlds::forget(&crate::worlds::packs_dir(&place.pref), &world.id);
+                }
+                (format!("Removed: {}", world.name), ouro_ui::Ink::Accent)
+            }
             Err(e) => {
                 eprintln!("{}: {e}", world.file.display());
                 (format!("Not removed: {e}"), ouro_ui::Ink::Accent)
@@ -598,8 +622,8 @@ impl<'a> App<'a> {
 
     /// A row of the WORLDS page taken: another world asks the main loop for
     /// it (the game kept first), the world played closes the page, graphics
-    /// are switched on or off (the main loop again), the last row opens the
-    /// file chooser.
+    /// are switched on or off (the main loop again), "Add from a file..."
+    /// opens the file chooser, "Get packs online..." the pack library.
     fn take_world(&mut self, k: usize) {
         let Screen::Menu { page: page @ Some(MenuPage::Worlds(_)), .. } = &mut self.screen else { return };
         let Some(MenuPage::Worlds(w)) = page else { return };
@@ -620,9 +644,15 @@ impl<'a> App<'a> {
         let chosen = match k {
             0 => None,
             k if k <= w.worlds.len() => Some(w.worlds[k - 1].id.clone()),
-            _ => {
+            k if k == w.add_row() => {
                 let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"));
                 *w.browser.get_mut() = Some(ouro_ui::browser::Browser::new(ouro_ui::browser::places(&home), &crate::worlds::note));
+                return;
+            }
+            _ => {
+                w.message = None;
+                let name = "Harry the Handsome Executive";
+                *w.online.get_mut() = Some(GetPacks::open((), "harry", name, env!("CARGO_PKG_VERSION"), theme::from_png));
                 return;
             }
         };
@@ -631,6 +661,43 @@ impl<'a> App<'a> {
         } else {
             self.keep();
             self.switch_world = Some(chosen);
+        }
+    }
+
+    /// The pack library's screen on the WORLDS page, once a pass: what it
+    /// was asked for (install, close), what its threads have brought. A
+    /// pack downloaded is installed as one added from a file is, and marked
+    /// as the library's; a graphics pack stays off until it is switched on.
+    /// Closing it shows the page again with what was installed.
+    fn get_packs(&mut self, action: Option<ouro_ui::online::Action>) {
+        let Some(place) = &self.worlds else { return };
+        let dir = crate::worlds::packs_dir(&place.pref);
+        let Screen::Menu { page: Some(MenuPage::Worlds(w)), .. } = &mut self.screen else { return };
+        let Some(shop) = w.online.get_mut() else { return };
+        match action {
+            Some(ouro_ui::online::Action::Install(id)) => shop.download(&id),
+            Some(ouro_ui::online::Action::Close) => {
+                shop.close();
+                // the list again, with the packs installed, on this row
+                let page = self.worlds_page(None, None);
+                if let (Screen::Menu { page: p, .. }, Some(mut page)) = (&mut self.screen, page) {
+                    if let MenuPage::Worlds(new) = &mut page {
+                        let row = new.add_row() + 1;
+                        new.list.select(row, SCREEN);
+                    }
+                    *p = Some(page);
+                }
+                return;
+            }
+            _ => {}
+        }
+        if let Some(bytes) = shop.poll(|| crate::worlds::here(&dir)) {
+            shop.screen.message = Some(match crate::worlds::install_downloaded(&bytes, &dir) {
+                Ok(i) if i.is_mod() => format!("Installed: {} {} - switch it on on the WORLDS page", i.name, i.version),
+                Ok(i) => format!("Installed: {} {}", i.name, i.version),
+                Err(e) => format!("Not installed: {e}"),
+            });
+            shop.refresh(&crate::worlds::here(&dir));
         }
     }
 
@@ -663,10 +730,17 @@ impl<'a> App<'a> {
         let mut lines: Vec<(String, Ink)> = w.message.iter().cloned().collect();
         let Some(place) = &self.worlds else { return lines };
         let k = w.list.selected;
-        if k > w.worlds.len() {
+        if k == w.add_row() {
             lines.push(("Return: choose a file - a world or".to_string(), Ink::Normal));
             lines.push(("graphics of the original, or a pack".to_string(), Ink::Normal));
             lines.push(("(or drop it on the window).".to_string(), Ink::Normal));
+            return lines;
+        }
+        if k > w.add_row() {
+            lines.push(("Return: the pack library - worlds".to_string(), Ink::Normal));
+            lines.push(("and graphics made by fans, checked".to_string(), Ink::Normal));
+            lines.push(("and approved for this game.".to_string(), Ink::Normal));
+            lines.push(("(It connects to GitHub.)".to_string(), Ink::Dim));
             return lines;
         }
         let id = (k > 0).then(|| w.worlds[k - 1].id.clone());
@@ -859,6 +933,8 @@ impl<'a> App<'a> {
         let mut world_taken: Option<usize> = None;
         let mut add_file: Option<PathBuf> = None;
         let mut world_removed: Option<usize> = None;
+        // what the pack library's screen was asked for
+        let mut shop_action: Option<ouro_ui::online::Action> = None;
         let look = theme::Look { fonts: self.fonts };
         let small_width = |text: &str| ouro_ui::Theme::width(&look, ouro_ui::Role::Small, text);
         // a key or mouse button pressed now (it can end a scrolled picture;
@@ -903,6 +979,11 @@ impl<'a> App<'a> {
                                     taken = Some(k);
                                 }
                             }
+                            Screen::Menu { page: Some(MenuPage::Worlds(w)), .. } if w.online.borrow().is_some() => {
+                                if let Some(shop) = w.online.get_mut() {
+                                    shop_action = shop_action.or(shop.screen.mouse(x, y, true, SCREEN));
+                                }
+                            }
                             Screen::Menu { page: Some(MenuPage::Worlds(w)), .. } => {
                                 let rows = w.rows();
                                 let browser = w.browser.get_mut();
@@ -940,6 +1021,11 @@ impl<'a> App<'a> {
                             Screen::Menu { page: Some(MenuPage::Levels(l)), .. } => {
                                 l.mouse(x, y, false, levels, SCREEN);
                             }
+                            Screen::Menu { page: Some(MenuPage::Worlds(w)), .. } if w.online.borrow().is_some() => {
+                                if let Some(shop) = w.online.get_mut() {
+                                    shop.screen.mouse(x, y, false, SCREEN);
+                                }
+                            }
                             Screen::Menu { page: Some(MenuPage::Worlds(w)), .. } => {
                                 let rows = w.rows();
                                 match w.browser.get_mut() {
@@ -966,9 +1052,10 @@ impl<'a> App<'a> {
                     Screen::Menu { page: Some(MenuPage::Levels(l)), .. } => l.wheel(y.round() as i32, rows, SCREEN),
                     Screen::Menu { page: Some(MenuPage::Worlds(w)), .. } => {
                         let rows = w.rows();
-                        match w.browser.get_mut() {
-                            Some(b) => b.wheel(y.round() as i32, SCREEN),
-                            None => w.list.wheel(y.round() as i32, rows, SCREEN),
+                        match (w.online.get_mut(), w.browser.get_mut()) {
+                            (Some(shop), _) => shop.screen.wheel(y.round() as i32, SCREEN),
+                            (None, Some(b)) => b.wheel(y.round() as i32, SCREEN),
+                            (None, None) => w.list.wheel(y.round() as i32, rows, SCREEN),
                         }
                     }
                     _ => {}
@@ -989,7 +1076,7 @@ impl<'a> App<'a> {
                 // Delete on the WORLDS page: remove the world chosen (asked
                 // first; not the world played, Episode 1 or the last row)
                 Event::KeyDown { scancode: Some(Scancode::Delete | Scancode::Backspace), repeat: false, .. }
-                    if matches!(&self.screen, Screen::Menu { page: Some(MenuPage::Worlds(w)), .. } if w.browser.borrow().is_none()) =>
+                    if matches!(&self.screen, Screen::Menu { page: Some(MenuPage::Worlds(w)), .. } if !w.covered()) =>
                 {
                     let current = self.worlds.as_ref().and_then(|p| p.current.clone());
                     let on = self.worlds.as_ref().map(|p| p.mods.clone()).unwrap_or_default();
@@ -1026,6 +1113,10 @@ impl<'a> App<'a> {
                         Screen::Menu { page: page @ Some(MenuPage::Worlds(_)), .. } => {
                             let Some(MenuPage::Worlds(w)) = page else { continue };
                             let rows = w.rows();
+                            if let Some(shop) = w.online.get_mut() {
+                                shop_action = shop_action.or(shop.screen.key(k, SCREEN));
+                                continue;
+                            }
                             // a removal asked: Return removes, another key keeps
                             if let Some(r) = w.removing.take() {
                                 if k == ouro_ui::Key::Accept {
@@ -1139,6 +1230,7 @@ impl<'a> App<'a> {
         if let Some(k) = world_taken {
             self.take_world(k);
         }
+        self.get_packs(shop_action);
         match taken.and_then(|k| entries.get(k)) {
             Some(&Entry::Level(n)) => jump = Some(n),
             // a story: played, then back to the selection as it was
@@ -1457,6 +1549,13 @@ impl<'a> App<'a> {
                             let l = b.draw(&look, &mut c, SCREEN);
                             return (c, l, dark);
                         }
+                        if let Some(shop) = w.online.borrow_mut().as_mut() {
+                            let l = shop.draw(&look, &mut c, SCREEN, |c, r, shown| match shown {
+                                Some(p) => theme::scaled_into(c, r, p),
+                                None => c.fill(r.left, r.top, r.right - r.left, r.bottom - r.top, 255),
+                            });
+                            return (c, l, dark);
+                        }
                         let current = self.worlds.as_ref().and_then(|p| p.current.as_deref());
                         let mut rows = vec![ouro_ui::levels::Row { number: None, name: "Episode 1".into(), done: current.is_none(), locked: false }];
                         let on = self.worlds.as_ref().map(|p| p.mods.clone()).unwrap_or_default();
@@ -1468,6 +1567,7 @@ impl<'a> App<'a> {
                             }
                         }));
                         rows.push(ouro_ui::levels::Row { number: None, name: "Add from a file...".into(), done: false, locked: false });
+                        rows.push(ouro_ui::levels::Row { number: None, name: "Get packs online...".into(), done: false, locked: false });
                         let preview = self.world_preview(w);
                         let details = self.world_details(w);
                         let l = w.list.draw(&look, &mut c, SCREEN, "Worlds & Graphics", &rows, &details, |c, r| match &preview {
@@ -1614,6 +1714,7 @@ impl<'a> App<'a> {
                 (Some(_), _) => "menu+options",
                 (None, Some(MenuPage::Levels(_))) => "menu+levels",
                 (None, Some(MenuPage::Worlds(w))) if w.browser.borrow().is_some() => "menu+worlds+files",
+                (None, Some(MenuPage::Worlds(w))) if w.online.borrow().is_some() => "menu+worlds+online",
                 (None, Some(MenuPage::Worlds(_))) => "menu+worlds",
                 (None, Some(MenuPage::Timeline(_))) => "menu+timeline",
                 (None, None) => "menu",
@@ -2008,6 +2109,123 @@ mod tests {
     /// again is refused; Return on it asks the main loop for that world;
     /// Return on the world played closes the page; Delete removes a world
     /// (asked first; not the one played).
+    /// A server on 127.0.0.1 answering each path from `files` (others with
+    /// 404); returns its address.
+    fn serve(files: Vec<(&'static str, Vec<u8>)>) -> String {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request = String::new();
+                let _ = reader.read_line(&mut request);
+                // the rest of the head
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                }
+                let path = request.split_whitespace().nth(1).unwrap_or("");
+                let _ = match files.iter().find(|(name, _)| *name == path) {
+                    Some((_, body)) => write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len())
+                        .and_then(|_| stream.write_all(body)),
+                    None => write!(stream, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+                };
+            }
+        });
+        address
+    }
+
+    /// "Get packs online..." on the WORLDS page: a world from a library on
+    /// this computer (`OURO_PACKS_INDEX`) is listed, installed, marked as
+    /// the library's, and on the page when the screen closes.
+    #[test]
+    fn a_world_from_the_pack_library() {
+        let Ok(data) = harry_data::pack::read(crate::BUNDLED) else { return };
+        let loaded = crate::Loaded::new(&data).unwrap();
+        let face_bounds = |f: i16| data.faces.get(&f).map_or([0; 4], |x| x.bounds);
+        let assets = loaded.assets(&face_bounds);
+        let fonts = text::Fonts::load();
+        let prefs = std::env::temp_dir().join(format!("harry-online-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&prefs);
+        std::fs::create_dir_all(&prefs).unwrap();
+
+        // the library: one world (Episode 1's first level, a black preview)
+        let mut world = data.world_part();
+        world.levels.truncate(1);
+        let mut manifest = harry_data::pack::Manifest::converted("Test World", env!("CARGO_PKG_VERSION"));
+        manifest.description = "A world for the test.".into();
+        let zip = harry_data::pack::write_world(&world, &data, &manifest, &vec![0; 640 * 480 * 3]).unwrap();
+        let preview = vec![0u8; 0];
+        let address = serve(vec![("/test-world.zip", zip.clone()), ("/test-world.png", preview)]);
+        let index = format!(
+            r#"{{"format": 1, "packs": [{{"id": "test-world", "name": "Test World", "kind": "levels", "authors": ["Tester"], "licence": "CC0-1.0",
+                "description": "A world for the test.", "game": "harry", "versions": [{{"version": "1.0.0", "port": ">=0.1.0", "size": {},
+                "sha256": "{}", "zip": "{address}/test-world.zip", "preview": "{address}/test-world.png", "approved": "2026-12-20"}}]}}]}}"#,
+            zip.len(),
+            ouro_pack::sha256_hex(&zip)
+        );
+        let index_address = serve(vec![("/index.json", index.into_bytes())]);
+        // (no other test of this program fetches the index)
+        unsafe { std::env::set_var(ouro_pack::online::INDEX_ENV, format!("{index_address}/index.json")) };
+
+        let t0 = Instant::now();
+        let game = start_game(&data, &assets, 0, PlayerGlobals::new_game(), 1);
+        let settings = options::Settings { start_up_seen: true, ..Default::default() };
+        let mut app = App::new(&data, &assets, &fonts, settings, None, None, audio::Mixer::silent(&data), game, 0, false, t0);
+        app.worlds = Some(WorldsPlace { base: &data, plain: &data, pref: prefs.clone(), current: None, mods: Vec::new() });
+        let mut d = Driver { app, now: t0, input: Input::default(), steps: 0 };
+        d.run(Duration::from_secs(3));
+        d.press(Scancode::W, Mod::NOMOD);
+        d.run(Duration::from_millis(200));
+        assert_eq!(d.app.describe(), "menu+worlds");
+        let texts = |d: &Driver| d.app.compose().1.into_iter().map(|l| l.text).collect::<Vec<_>>();
+        // Episode 1, "Add from a file...", "Get packs online..."
+        d.press(Scancode::Up, Mod::NOMOD);
+        assert!(texts(&d).contains(&"Return: the pack library - worlds".to_string()), "{:?}", texts(&d));
+        d.press(Scancode::Return, Mod::NOMOD);
+        assert_eq!(d.app.describe(), "menu+worlds+online");
+
+        // the threads are real: real time passes
+        let wait_for = |d: &mut Driver, text: &str| {
+            for _ in 0..400 {
+                if texts(d).iter().any(|t| t.contains(text)) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+                d.step(Vec::new());
+            }
+            panic!("no {text:?} in {:?}", texts(d));
+        };
+        wait_for(&mut d, "Test World");
+        dump(&d, "worlds_online");
+        d.press(Scancode::Return, Mod::NOMOD);
+        wait_for(&mut d, "Installed: Test World 1.0.0");
+        let dir = crate::worlds::packs_dir(&prefs);
+        let installed = crate::worlds::installed(&dir);
+        assert_eq!(installed.iter().map(|w| (w.id.as_str(), w.levels)).collect::<Vec<_>>(), [("test-world", 1)]);
+        assert_eq!(crate::worlds::from_library(&dir), ["test-world"]);
+        assert!(crate::worlds::here(&dir)[0].from_library);
+
+        // closed: the page lists the world, "Get packs online..." chosen
+        d.press(Scancode::Escape, Mod::NOMOD);
+        assert_eq!(d.app.describe(), "menu+worlds");
+        assert!(texts(&d).contains(&"Test World".to_string()), "{:?}", texts(&d));
+        let Screen::Menu { page: Some(MenuPage::Worlds(w)), .. } = &d.app.screen else { unreachable!() };
+        assert_eq!((w.list.selected, w.rows()), (3, 4));
+        // removed: no longer the library's
+        d.press(Scancode::Up, Mod::NOMOD);
+        d.press(Scancode::Up, Mod::NOMOD);
+        d.press(Scancode::Delete, Mod::NOMOD);
+        d.press(Scancode::Return, Mod::NOMOD);
+        assert!(crate::worlds::installed(&dir).is_empty());
+        assert!(crate::worlds::from_library(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(&prefs);
+    }
+
     #[test]
     fn worlds_are_added_and_chosen() {
         let Ok(data) = harry_data::pack::read(crate::BUNDLED) else { return };
@@ -2099,7 +2317,7 @@ mod tests {
         assert!(prefs.join("worlds/goofworld").exists());
         assert!(lines_of(&d).contains(&"Removed: GoofWorld".to_string()), "{:?}", lines_of(&d));
         let Screen::Menu { page: Some(MenuPage::Worlds(w)), .. } = &d.app.screen else { unreachable!() };
-        assert_eq!((w.list.selected, w.rows()), (0, 2));
+        assert_eq!((w.list.selected, w.rows()), (0, 3));
 
         // InvertedHARRY's Harry Graphics: a graphics mod, named after its
         // folder, listed after the worlds; Return switches it on
