@@ -2549,6 +2549,14 @@ after it, the brightness):
   converter takes only those too. `sl_world.py` now leaves out levels
   past the count: the port's `--screenshot` took its last level for
   them, systemless's Continue the uncounted `Hlvl`.
+  What lies past the count is almost always the editor's empty template
+  (no walls, no sprites, name "<insert level name here>"): PestWorld™
+  4-20, *My totaly cool* 14-50 (its counted level 13 is empty as well),
+  abracadabra 19-20, HarryWorld™ N 4's 5, Robot Wars' 2, Gateway's id 129
+  (one sprite). The one exception is **Cory's #2 level 2**, "Morale?"
+  like level 1: the same 380 walls, 98 sprites instead of 106 (a donut
+  box where level 1 has a pretzel), an older or newer copy of level 1
+  that the original never plays (`re/work/worldcmp/#2/orig-2/start.png`).
 - **The start balloon** (about 20 levels: the port's picture darker,
   shifted by 2 px): systemless does not draw the balloon (above).
 - **Timing**: the view still moving at the moment of the picture (an
