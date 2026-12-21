@@ -2605,7 +2605,12 @@ For SheepShaver the same file goes into its System Folder's
 Preferences (type and creator through the shared folder's Finder info).
 What systemless gets wrong (its Toolbox, not Harry's): the game area is
 striped while a balloon waits, and the panel's level name is drawn with
-its letters spread out ("T  e  m"). Otherwise the screens match the
+its letters spread out ("T  e  m") - only after Continue Game's Open
+dialog: after New Game the same build (0.145.0, PPC, headless or not,
+8 or 16 bit) draws "Welcome to ScumCo" right, so the standard file
+dialog leaves some text state behind in systemless. Every `sl_repro.py`
+and `sl_world.py` run goes through that dialog; the name lies outside
+the compared game area. Otherwise the screens match the
 port's (level 1, level 11, the meters). For looking, never as the
 reference: the differential tests stay in Unicorn.
 The Open dialog takes the first name and sorts without case, so the save
