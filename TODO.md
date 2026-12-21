@@ -47,8 +47,6 @@ git history.
 - [ ] Harry-big Easter egg (Shift + `=` + key 0x74): try a short press in SheepShaver
 
 ## Reverse engineering
-- [ ] Name the SAT routines in the PPC build (SAT source, 68k CODE 7 names) and the tile scroll
-      routines (68k CODE 6: WRAPCOPY, SCROLLTO, ...)
 - [ ] Keep naming globals (`re/ghidra/globals.txt`) and sprite fields (`re/ghidra/sprite.txt`)
 
 ## Release

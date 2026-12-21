@@ -110,12 +110,40 @@ tests against Basilisk II.
   creates and names them (142 were missing, among them every routine only
   called through a pointer, e.g. `SetupPlayerSprite`,
   `HandlePlayerSprite`).
-- All game routines are named. Unnamed (no traceback): the **SAT** library
-  (68k CODE 7 names: `SATNEWSPRITE`, `SATRUN`, ...; SAT's source is
-  public), and the tile scrolling routines of 68k CODE 6 (`WRAPCOPY`,
-  `TILESCROLLSYNCH`, `SCROLLTO`, `REDRAWWHOLEGRID`, ...), probably a
-  separately compiled module. E.g. `FUN_10024750` (called by `GameLoop`
-  with the view position) is one of them.
+- All game routines are named. 211 routines have no traceback name; 127 of
+  them now carry the 68k build's MacsBug names (`re/ghidra/names.txt`),
+  among them the whole **SAT** library (68k CODE 7: `SATRUN`, `SATREDRAW`,
+  `SATCUSTOMINIT`, the sound queue `PLAYIT`/`PLAYQ`, the faces, the search
+  routines `KindSearch0`..`AllBothSearch14`; 0x1005b0ec-0x100633c8) and
+  the tile scroller of 68k CODE 6 (`WRAPCOPY` = `FUN_10024750`, called by
+  `GameLoop` with the view position, `SCROLLTO`, `INITTILESCROLL`,
+  `REDRAWWHOLEGRID`, ...; 0x10024750-0x1002551c), plus `REGIONSEPARATE`,
+  `REGIONBOUNCE`, `DOABOUTDIALOG` and the 2D face loader of CODE 6.
+  - Found with `ouro-tools/re/ppc/match68k.py`, which compares the order of
+    Toolbox calls, traps and calls of named routines, and checks the matches
+    against the callers.
+  - The 68k far calls (`jsr $X.l`) go through a table that the startup
+    builds. The tool learns each entry from the routines named on both
+    sides.
+  - **Source order:** both builds keep each source file's routines in
+    order, only the files are linked in another order. Between two sure
+    anchors with as many routines on both sides, the routines are
+    matched by place. That decided about half of them.
+  - Checked by hand: the sound block (SATSOUNDERROR..SATSOUNDEVENTS, sizes
+    and `SDSHUTUP`'s `0x3039` check), SATKILLSPRITE..SATDISPOSEOFFSCREEN,
+    the trap helpers (`GETTRAPTYPE` = `& 0x800`), SATCONFIGURE,
+    SAT(SET|GET)MBARHEIGHT (low memory 0xBAA), and WRAPDRAWENCTILEPROC and
+    SAFEWRAPRECTBLIT(2).
+  - In the 68k build only: `SATNOP`, `SDPLAYIT`, `TILESCROLLSYNCH`,
+    `LineBlitter`, `DoubleBlit68K`.
+- Still unnamed (84), with no counterpart among the 68k names:
+  - 0x10056590-0x1005ad8c (70 routines) is the **shareware registration**
+    code: the nag dialog DLOG 900, the date checks, its routine
+    descriptors. `FUN_10057d8c(1)` shows the dialog. The port ignores
+    registration (rule: it plays as registered).
+  - 0x100631e8-0x1006338c are small stubs that call a procedure pointer
+    through `FUN_1006536c` (pointer glue). SAT uses them for its hooks.
+  - The rest are runtime pieces around `__start`.
 - Toolbox calls appear as `.glue::TickCount` etc. (imports from
   InterfaceLib, QuickTimeLib, SoundLib, MathLib). Globals are reached via
   TOC entries (`_DAT_10065b64` = pointer to the level handle, ...); name
@@ -125,7 +153,7 @@ tests against Basilisk II.
   `ouro-tools/re/ppc/run_ghidra.sh` (`OURO_TOOLS`, default `../ouro-tools`
   next to this repository; it picks the newest Homebrew JDK, Ghidra 12.2
   needs 25) with Harry's lists: `names.txt`
-  (SAT routines without traceback), `globals.txt`, `sprite.txt` and the
+  (routines without traceback, named after the 68k build), `globals.txt`, `sprite.txt` and the
   name pattern of the sprite routines. The scripts, in order:
   - `ApplyNames.java`: functions and names from `traceback.txt`.
   - `NopTOCRestore.java`: CodeWarrior reloads r2 after every call

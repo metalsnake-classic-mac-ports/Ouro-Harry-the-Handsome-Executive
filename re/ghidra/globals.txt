@@ -35,6 +35,8 @@
 @100659d8  gPhysics:short               5 shorts: scoot 50, kick 70, friction 245, slippery 252, 150
 @100659a0  gPrefs:char                  prefs: [0] reduce frame rate, [5] background tasks, keys at +0x10..+0x1c
 @10065b64  gLevelH                      handle to the current Hlvl
+@10065b68  gWorldH                      handle to the world's Hwld 0 (NOTES: World Hwld 0)
+@100659cc  gLevel:short                 current level number, 1 = the first
 @100659b4  gPlayerH:short
 @100659b0  gPlayerV:short
 @10065e1c gKickContact:short       firmness touched this frame: wall 256, cooler 192/256, 128, 64
