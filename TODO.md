@@ -3,8 +3,6 @@
 Open work only; what is done is in NOTES.md, BUGS.md, CHANGELOG.md and the
 git history.
 
-## Game
-
 ## Rules for all ports (`../CLAUDE.md`, "How every port plays", 2026-11-12)
 - [ ] Game speed apart from the frame rate: the picture at the display's rate, the game at
       30 frames a second; sprites drawn between game frames
