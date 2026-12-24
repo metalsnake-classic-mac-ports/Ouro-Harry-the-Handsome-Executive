@@ -424,7 +424,9 @@ screen, Esc gives up the game. The keys can be changed in the options.";
 fn main() -> Result<()> {
     let mut args: Vec<String> = std::env::args().collect();
     if args.iter().skip(1).any(|a| a == "--version" || a == "-V") {
-        println!("ouro-harry {}", env!("CARGO_PKG_VERSION"));
+        // a Windows test build adds its date and commit (OURO_BUILD, set by windows.yml);
+        // only shown here: packs are checked against the plain version
+        println!("ouro-harry {}{}", env!("CARGO_PKG_VERSION"), option_env!("OURO_BUILD").unwrap_or(""));
         return Ok(());
     }
     if args.iter().skip(1).any(|a| a == "--help" || a == "-h") {
